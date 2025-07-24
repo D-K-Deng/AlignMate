@@ -1,0 +1,155 @@
+import { ServiceConfig, ServiceError, ServiceException, ApiResponse } from './types'
+
+// Default configuration
+const DEFAULT_CONFIG: ServiceConfig = {
+  baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8000/api',
+  timeout: 30000, // 30 seconds
+  retries: 3,
+  headers: {
+    'Content-Type': 'application/json',
+  }
+}
+
+export class ApiClient {
+  private config: ServiceConfig
+  private isProduction = process.env.NODE_ENV === 'production'
+
+  constructor(config?: Partial<ServiceConfig>) {
+    this.config = { ...DEFAULT_CONFIG, ...config }
+  }
+
+  /**
+   * Make HTTP request with retry logic and error handling
+   */
+  private async makeRequest<T>(
+    endpoint: string, 
+    options: RequestInit = {}
+  ): Promise<ApiResponse<T>> {
+    const url = `${this.config.baseUrl}${endpoint}`
+    const requestOptions: RequestInit = {
+      ...options,
+      headers: {
+        ...this.config.headers,
+        ...options.headers,
+      },
+      // Add timeout using AbortController
+      signal: AbortSignal.timeout(this.config.timeout),
+    }
+
+    let lastError: Error | null = null
+
+    // Retry logic
+    for (let attempt = 1; attempt <= this.config.retries; attempt++) {
+      try {
+        const response = await fetch(url, requestOptions)
+        
+        // Parse JSON response
+        const data = await response.json()
+
+        if (!response.ok) {
+          throw new ServiceException(
+            `HTTP_${response.status}`,
+            data.message || `HTTP ${response.status}: ${response.statusText}`,
+            data
+          )
+        }
+
+        return data as ApiResponse<T>
+      } catch (error) {
+        lastError = error as Error
+        
+        // Don't retry on client errors (4xx) or last attempt
+        if (error instanceof ServiceException && 
+            error.code.startsWith('HTTP_4') || 
+            attempt === this.config.retries) {
+          break
+        }
+
+        // Wait before retry (exponential backoff)
+        if (attempt < this.config.retries) {
+          await this.delay(Math.pow(2, attempt) * 1000)
+        }
+      }
+    }
+
+    // If we get here, all retries failed
+    throw lastError || new ServiceException('REQUEST_FAILED', 'Request failed after retries')
+  }
+
+  /**
+   * GET request
+   */
+  async get<T>(endpoint: string, params?: Record<string, any>): Promise<ApiResponse<T>> {
+    let url = endpoint
+    if (params) {
+      const searchParams = new URLSearchParams()
+      Object.entries(params).forEach(([key, value]) => {
+        if (value !== undefined && value !== null) {
+          searchParams.append(key, String(value))
+        }
+      })
+      url += `?${searchParams.toString()}`
+    }
+
+    return this.makeRequest<T>(url, { method: 'GET' })
+  }
+
+  /**
+   * POST request
+   */
+  async post<T>(endpoint: string, data?: any): Promise<ApiResponse<T>> {
+    return this.makeRequest<T>(endpoint, {
+      method: 'POST',
+      body: data ? JSON.stringify(data) : undefined,
+    })
+  }
+
+  /**
+   * PUT request
+   */
+  async put<T>(endpoint: string, data?: any): Promise<ApiResponse<T>> {
+    return this.makeRequest<T>(endpoint, {
+      method: 'PUT',
+      body: data ? JSON.stringify(data) : undefined,
+    })
+  }
+
+  /**
+   * DELETE request
+   */
+  async delete<T>(endpoint: string): Promise<ApiResponse<T>> {
+    return this.makeRequest<T>(endpoint, { method: 'DELETE' })
+  }
+
+  /**
+   * Helper method for delays
+   */
+  private delay(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms))
+  }
+
+  /**
+   * Mock mode for development - returns mock data instead of making real requests
+   */
+  private mockMode = !this.isProduction && process.env.NEXT_PUBLIC_USE_MOCK_API !== 'false'
+
+  /**
+   * Check if running in mock mode
+   */
+  isMockMode(): boolean {
+    return this.mockMode
+  }
+
+  /**
+   * Set mock mode (useful for testing)
+   */
+  setMockMode(enabled: boolean): void {
+    this.mockMode = enabled
+  }
+}
+
+// Singleton instance
+export const apiClient = new ApiClient()
+
+// Export for testing or custom configurations
+export { DEFAULT_CONFIG }

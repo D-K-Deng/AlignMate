@@ -1,0 +1,195 @@
+import { Message } from '@/types'
+import { generateId } from '@/lib/utils'
+import { apiClient } from './apiClient'
+import { 
+  SendMessageRequest, 
+  SendMessageResponse, 
+  ChatHistoryRequest,
+  ServiceException 
+} from './types'
+
+export class ChatService {
+  /**
+   * Send a message and get AI response
+   */
+  async sendMessage(checkpointId: string, content: string): Promise<SendMessageResponse> {
+    const request: SendMessageRequest = {
+      checkpointId,
+      content,
+      timestamp: new Date()
+    }
+
+    try {
+      if (apiClient.isMockMode()) {
+        return this.mockSendMessage(request)
+      }
+
+      const response = await apiClient.post<SendMessageResponse>('/chat/send', request)
+      
+      if (!response.success) {
+        throw new ServiceException('SEND_MESSAGE_FAILED', response.message || 'Failed to send message')
+      }
+
+      return response.data
+    } catch (error) {
+      console.error('ChatService.sendMessage error:', error)
+      throw error
+    }
+  }
+
+  /**
+   * Get chat history for a checkpoint
+   */
+  async getChatHistory(checkpointId: string, limit?: number, offset?: number): Promise<Message[]> {
+    const request: ChatHistoryRequest = {
+      checkpointId,
+      limit,
+      offset
+    }
+
+    try {
+      if (apiClient.isMockMode()) {
+        return this.mockGetChatHistory(request)
+      }
+
+      const response = await apiClient.get<Message[]>('/chat/history', request)
+      
+      if (!response.success) {
+        throw new ServiceException('GET_HISTORY_FAILED', response.message || 'Failed to get chat history')
+      }
+
+      return response.data
+    } catch (error) {
+      console.error('ChatService.getChatHistory error:', error)
+      throw error
+    }
+  }
+
+  /**
+   * Send message with streaming response (for real-time AI responses)
+   */
+  async sendMessageStream(
+    checkpointId: string, 
+    content: string,
+    onChunk: (chunk: string) => void,
+    onComplete?: (fullResponse: string) => void
+  ): Promise<Message> {
+    try {
+      if (apiClient.isMockMode()) {
+        return this.mockSendMessageStream(checkpointId, content, onChunk, onComplete)
+      }
+
+      // TODO: Implement real streaming when backend supports it
+      // For now, fall back to regular sendMessage
+      const response = await this.sendMessage(checkpointId, content)
+      
+      // Simulate streaming by chunking the response
+      const aiResponse = response.aiResponse.content
+      const chunks = aiResponse.split(' ')
+      
+      for (let i = 0; i < chunks.length; i++) {
+        const chunk = i === 0 ? chunks[i] : ' ' + chunks[i]
+        onChunk(chunk)
+        // Small delay to simulate streaming
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+
+      onComplete?.(aiResponse)
+      return response.aiResponse
+    } catch (error) {
+      console.error('ChatService.sendMessageStream error:', error)
+      throw error
+    }
+  }
+
+  // ===== MOCK IMPLEMENTATIONS =====
+
+  private async mockSendMessage(request: SendMessageRequest): Promise<SendMessageResponse> {
+    // Simulate API delay
+    await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 2000))
+
+    const userMessage: Message = {
+      id: generateId(),
+      type: 'user',
+      content: request.content,
+      timestamp: request.timestamp || new Date()
+    }
+
+    // Generate mock AI response
+    const aiResponse: Message = {
+      id: generateId(),
+      type: 'ai',
+      content: this.generateMockAIResponse(request.content),
+      timestamp: new Date(Date.now() + 1000) // 1 second after user message
+    }
+
+    return {
+      userMessage,
+      aiResponse
+    }
+  }
+
+  private async mockGetChatHistory(request: ChatHistoryRequest): Promise<Message[]> {
+    // Simulate API delay
+    await new Promise(resolve => setTimeout(resolve, 500))
+
+    // Return empty array for mock - actual history is managed by frontend state
+    // In real implementation, this would fetch from backend
+    return []
+  }
+
+  private async mockSendMessageStream(
+    checkpointId: string,
+    content: string,
+    onChunk: (chunk: string) => void,
+    onComplete?: (fullResponse: string) => void
+  ): Promise<Message> {
+    const fullResponse = this.generateMockAIResponse(content)
+    const words = fullResponse.split(' ')
+
+    // Simulate streaming response
+    let accumulatedResponse = ''
+    for (let i = 0; i < words.length; i++) {
+      const word = i === 0 ? words[i] : ' ' + words[i]
+      accumulatedResponse += word
+      onChunk(word)
+      
+      // Random delay between words to simulate real streaming
+      await new Promise(resolve => setTimeout(resolve, 100 + Math.random() * 200))
+    }
+
+    onComplete?.(fullResponse)
+
+    return {
+      id: generateId(),
+      type: 'ai',
+      content: fullResponse,
+      timestamp: new Date()
+    }
+  }
+
+  private generateMockAIResponse(userContent: string): string {
+    // Simple mock responses based on content
+    const responses = [
+      `Based on your question about "${userContent}", I can help you with that. Here's my analysis...`,
+      `That's an interesting point about "${userContent}". Let me break this down for you.`,
+      `I understand you're asking about "${userContent}". Here are some key considerations:`,
+      `Thank you for your question regarding "${userContent}". Here's what I think:`,
+    ]
+
+    const randomResponse = responses[Math.floor(Math.random() * responses.length)]
+    
+    // Add some additional mock content
+    const additionalContent = [
+      "\n\n1. First, we should consider the context and background information.",
+      "\n2. Next, let's look at the available options and their implications.",
+      "\n3. Finally, I recommend taking a structured approach to address this.",
+      "\n\nWould you like me to elaborate on any of these points?"
+    ].join('')
+
+    return randomResponse + additionalContent
+  }
+}
+
+// Singleton instance
+export const chatService = new ChatService()

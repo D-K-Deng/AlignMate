@@ -1,0 +1,92 @@
+export interface Message {
+  id: string
+  type: 'user' | 'ai'
+  content: string
+  timestamp: Date
+  isHighlighted?: boolean
+  isDashed?: boolean
+}
+
+export interface Checkpoint {
+  id: string
+  title: string
+  type: 'normal' | 'branch'
+  description: string
+  timestamp: Date
+  parentId?: string
+  milestoneId?: string
+  summary?: CheckpointSummary
+  // New properties for branch system
+  isActive: boolean // Whether this checkpoint is on the current mainline
+  branchId?: string // Branch ID if this is a branch checkpoint, undefined for mainline
+  position: { x: number, y: number } // Auto-calculated position for rendering, backend just use {x:0,y:0}
+  messages: Message[] // Messages associated with this checkpoint
+  // Visual status properties
+  hasDecisionVote?: boolean // Whether this checkpoint has decision voting (green dot)
+  achievesMilestone?: boolean // Whether this checkpoint achieves a milestone (yellow dot)
+  isGoalUpdate?: boolean // Whether this is a goal update checkpoint (pure purple)
+}
+
+export interface CheckpointSummary {
+  currentMilestone?: string
+  userIntent?: string
+  keyDiscussions?: string[]
+  obstacle?: string
+  expectedUserInput?: string
+  nextStepRecommendation?: string
+  taskGoal?: string
+}
+
+export interface Milestone {
+  id: string
+  title: string
+  description: string
+  status: 'completed' | 'in_progress' | 'pending'
+  checkpoints: string[]
+  timestamp: Date
+}
+
+export interface IntentionSuggestion {
+  id: string
+  content: string
+  selected: boolean
+  round?: number  // 标识这个intention来自哪一轮
+}
+
+export interface ConsulterConversation {
+  id: string
+  userQuestion: string
+  aiIntentions: IntentionSuggestion[]  // Complete intention list for this round (accumulated + new)
+  suggestedExpression?: string  // Expression generated for this conversation
+  isExpressionAccepted?: boolean  // Whether this expression was accepted
+  timestamp: Date
+}
+
+export interface ConsulterState {
+  userInput: string
+  conversations: ConsulterConversation[]  // Complete conversation history
+  allIntentions: IntentionSuggestion[]  // Global intention state management
+  quote?: string | null
+  quotedCheckpointId?: string | null  // Track which checkpoint was quoted
+  isGenerating: boolean
+  round: number  // Track current advice round for multi-round accumulation
+}
+
+export interface AppState {
+  // Checkpoint state
+  currentCheckpointId: string | null
+  checkpoints: Record<string, Checkpoint>
+  
+  // Milestone state
+  milestones: Record<string, Milestone>
+  
+  // Consulter state - now checkpoint-specific
+  consulterStates: Record<string, ConsulterState>  // key: checkpointId, value: consulter state
+  
+  // Chat state
+  chatInput: string
+  
+  // UI state
+  isInitialized: boolean
+  taskName: string
+}

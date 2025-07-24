@@ -1,0 +1,106 @@
+// API Request/Response types for services
+import { Checkpoint, Message } from '@/types'
+
+// ===== Common API Types =====
+export interface ApiResponse<T> {
+  success: boolean
+  data: T
+  message?: string
+  error?: string
+}
+
+// ===== Chat Service Types =====
+export interface SendMessageRequest {
+  checkpointId: string
+  content: string
+  timestamp?: Date
+}
+
+export interface SendMessageResponse {
+  userMessage: Message
+  aiResponse: Message
+}
+
+export interface ChatHistoryRequest {
+  checkpointId: string
+  limit?: number
+  offset?: number
+}
+
+// ===== Consulter Service Types =====
+export interface GetIntentionSuggestionsRequest {
+  question: string
+  context?: string
+  quotedMessage?: string
+  checkpointId: string
+}
+
+export interface GenerateExpressionRequest {
+  selectedIntentions: string[] // Array of intention IDs or content
+  originalQuestion: string
+  context?: string
+  quotedMessage?: string
+  checkpointId: string
+}
+
+export interface GenerateExpressionResponse {
+  expression: string
+  conversationId: string
+}
+
+// ===== Checkpoint Service Types =====
+export interface CreateCheckpointRequest {
+  title: string
+  description: string
+  type: 'normal' | 'branch'
+  parentId?: string
+  milestoneId?: string
+}
+
+export interface CreateBranchCheckpointRequest {
+  title: string
+  description: string
+  parentId: string
+}
+
+export interface AddMessagesToCheckpointRequest {
+  checkpointId: string
+  messages: Omit<Message, 'id' | 'timestamp'>[]
+}
+
+export interface UpdateCheckpointSummaryRequest {
+  checkpointId: string
+  summary: Partial<Checkpoint['summary']>
+}
+
+// ===== Milestone Service Types =====
+export interface GetMilestonesRequest {
+  checkpointId?: string // Get milestones related to specific checkpoint
+}
+
+// ===== Error Types =====
+export interface ServiceError {
+  code: string
+  message: string
+  details?: any
+}
+
+export class ServiceException extends Error {
+  public code: string
+  public details?: any
+
+  constructor(code: string, message: string, details?: any) {
+    super(message)
+    this.name = 'ServiceException'
+    this.code = code
+    this.details = details
+  }
+}
+
+// ===== Service Configuration =====
+export interface ServiceConfig {
+  baseUrl: string
+  timeout: number
+  retries: number
+  headers?: Record<string, string>
+}
