@@ -82,13 +82,13 @@ export class MilestoneService {
 
   // ===== MOCK IMPLEMENTATIONS =====
 
-  private async mockGetMilestones(request: GetMilestonesRequest): Promise<Milestone[]> {
+  private async mockGetMilestones(_request: GetMilestonesRequest): Promise<Milestone[]> {
     // Simulate API delay
     await new Promise(resolve => setTimeout(resolve, 600))
 
-    // Return empty array - actual milestones are managed by frontend state
-    // In real implementation, this would fetch backend-generated milestones
-    return []
+    // Use existing sample data
+    const { sampleMilestones } = await import('@/lib/sampleData')
+    return Object.values(sampleMilestones)
   }
 
   private async mockRefreshMilestones(currentCheckpointId: string): Promise<Milestone[]> {

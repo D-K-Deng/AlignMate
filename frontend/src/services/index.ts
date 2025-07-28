@@ -5,6 +5,9 @@ export { checkpointService, CheckpointService } from './CheckpointService'
 export { milestoneService, MilestoneService } from './MilestoneService'
 export { apiClient, ApiClient } from './apiClient'
 
+// Import for internal use
+import { apiClient } from './apiClient'
+
 // Service adapter and utilities
 export { serviceAdapter, ServiceAdapter } from './serviceAdapter'
 export { serviceLogger, LogLevel } from './logger'

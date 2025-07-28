@@ -151,7 +151,8 @@ export class ServiceAdapter {
       
       const checkpoint = await checkpointService.createBranchCheckpoint(parentId, {
         title,
-        description
+        description,
+        parentId
       })
       
       serviceLogger.info('ServiceAdapter', 'createBranchCheckpoint', `Branch checkpoint created: ${checkpoint.id}`)

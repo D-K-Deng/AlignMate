@@ -2,7 +2,6 @@
 
 import { useState } from 'react'
 import { useAppStore } from '@/stores/appStore'
-import { getIntentionsForRound, sampleExpression } from '@/lib/sampleData'
 import { ConsulterHeader } from './ConsulterHeader'
 import { ConsulterConversationList } from './ConsulterConversationList'
 import { ConsulterGenerateButton } from './ConsulterGenerateButton'
@@ -32,10 +31,15 @@ export function Consulter() {
 
     setConsulterGenerating(true)
     
-    // Simulate API call for intention suggestions
-    setTimeout(() => {
-      // Get fresh intentions for current round with unique IDs
-      const currentRoundIntentions = getIntentionsForRound(consulter.round)
+    try {
+      // Use service adapter for consulter workflow
+      const { serviceAdapter } = await import('@/services')
+      const result = await serviceAdapter.processConsulterWorkflow(
+        adviceInput.trim(),
+        getCurrentConsulter().quotedCheckpointId || 'default',
+        undefined, // context
+        consulter.quote || undefined // quotedMessage
+      )
       
       // Keep ALL existing intentions for global state management
       const existingIntentions = consulter.allIntentions ?? []
@@ -44,10 +48,10 @@ export function Consulter() {
       const selectedFromHistory = existingIntentions.filter(
         intention => intention.selected && intention.round && intention.round < consulter.round
       )
-      const conversationIntentions = [...selectedFromHistory, ...currentRoundIntentions]
+      const conversationIntentions = [...selectedFromHistory, ...result.intentions]
       
       // Update global intentions state with all intentions (existing + new)
-      const updatedAllIntentions = [...existingIntentions, ...currentRoundIntentions]
+      const updatedAllIntentions = [...existingIntentions, ...result.intentions]
       updateAllIntentions(updatedAllIntentions)
       
       // Add conversation with filtered intention list for this round
@@ -61,7 +65,11 @@ export function Consulter() {
       
       // Increment round for next time
       incrementConsulterRound()
-    }, 1000)
+    } catch (error) {
+      console.error('Failed to get advice:', error)
+      setConsulterGenerating(false)
+      // TODO: Add proper error handling UI
+    }
   }
 
   const handleGenerate = async () => {
@@ -78,13 +86,24 @@ export function Consulter() {
 
     setConsulterGenerating(true)
 
-    // Simulate API call for suggested expression
-    setTimeout(() => {
-      const expression = sampleExpression.replace('{userInput}', latestConversation.userQuestion)
-      setSuggestedExpressionForConversation(latestConversation.id, expression)
+    try {
+      // Use service adapter for expression generation
+      const { serviceAdapter } = await import('@/services')
+      const expression = await serviceAdapter.generateConsulterExpression(
+        selectedSuggestions.map(s => s.content),
+        latestConversation.userQuestion,
+        getCurrentConsulter().quotedCheckpointId || 'default',
+        undefined, // context
+        consulter.quote || undefined // quotedMessage
+      )
       
+      setSuggestedExpressionForConversation(latestConversation.id, expression)
       setConsulterGenerating(false)
-    }, 1000)
+    } catch (error) {
+      console.error('Failed to generate expression:', error)
+      setConsulterGenerating(false)
+      // TODO: Add proper error handling UI
+    }
   }
 
   const handleAcceptAsInput = (conversationId: string, expression: string) => {

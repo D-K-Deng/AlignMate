@@ -20,9 +20,11 @@ interface AppActions {
   
   // Message actions
   addMessage: (message: Omit<Message, 'id' | 'timestamp'>) => void
+  sendMessage: (content: string) => Promise<void>
   
   // Checkpoint actions
   createCheckpoint: (checkpoint: Omit<Checkpoint, 'id' | 'timestamp'>) => void
+  createCheckpointAsync: (title: string, description: string, type?: 'normal' | 'branch', parentId?: string, milestoneId?: string) => Promise<Checkpoint>
   createBranchCheckpoint: (parentId: string, checkpoint: Omit<Checkpoint, 'id' | 'timestamp' | 'parentId' | 'branchId' | 'isActive' | 'position' | 'messages'>) => string
   setCurrentCheckpoint: (checkpointId: string) => void
   updateCheckpointSummary: (checkpointId: string, summary: Partial<Checkpoint['summary']>) => void
@@ -31,6 +33,7 @@ interface AppActions {
   
   // Chat actions
   setChatInput: (input: string) => void
+  setSendingMessage: (isSending: boolean) => void
   
   // Milestone actions
   createMilestone: (milestone: Omit<Milestone, 'id' | 'timestamp'>) => void
@@ -70,6 +73,7 @@ const initialState: AppState = {
   milestones: {},
   consulterStates: {},
   chatInput: '',
+  isSendingMessage: false,
   isInitialized: false,
   taskName: 'Task Name'
 }
@@ -101,6 +105,10 @@ export const useAppStore = create<AppState & AppActions>()(
       set({ chatInput: input })
     },
 
+    setSendingMessage: (isSending) => {
+      set({ isSendingMessage: isSending })
+    },
+
     addMessage: (messageData) => {
       const message: Message = {
         ...messageData,
@@ -129,6 +137,37 @@ export const useAppStore = create<AppState & AppActions>()(
       get().saveToStorage()
     },
 
+    sendMessage: async (content: string) => {
+      const state = get()
+      const checkpointId = state.currentCheckpointId
+      if (!checkpointId || !content.trim()) return
+
+      get().setSendingMessage(true)
+
+      try {
+        const { serviceAdapter } = await import('@/services')
+        
+        // Send message through service layer
+        await serviceAdapter.sendChatMessage(
+          checkpointId,
+          content.trim(),
+          (userMessage) => {
+            // Add user message to store immediately
+            get().addMessage(userMessage)
+          },
+          (aiResponse) => {
+            // Add AI response to store when received
+            get().addMessage(aiResponse)
+          }
+        )
+      } catch (error) {
+        console.error('Failed to send message:', error)
+        // TODO: Add proper error handling UI
+      } finally {
+        get().setSendingMessage(false)
+      }
+    },
+
     createCheckpoint: (checkpointData) => {
       const checkpointId = generateId()
       const checkpoint: Checkpoint = {
@@ -142,6 +181,29 @@ export const useAppStore = create<AppState & AppActions>()(
         currentCheckpointId: checkpointId
       }))
       get().saveToStorage()
+    },
+
+    createCheckpointAsync: async (title: string, description: string, type: 'normal' | 'branch' = 'normal', parentId?: string, milestoneId?: string) => {
+      try {
+        const { serviceAdapter } = await import('@/services')
+        
+        // Create checkpoint through service layer
+        const checkpoint = await serviceAdapter.createCheckpoint(title, description, type, parentId, milestoneId)
+        
+        // Add to store
+        set((state) => ({
+          checkpoints: { ...state.checkpoints, [checkpoint.id]: checkpoint },
+          currentCheckpointId: checkpoint.id
+        }))
+        
+        get().recalculateLayout()
+        get().saveToStorage()
+        
+        return checkpoint
+      } catch (error) {
+        console.error('Failed to create checkpoint:', error)
+        throw error
+      }
     },
 
     createBranchCheckpoint: (parentId, checkpointData) => {
@@ -541,6 +603,7 @@ export const useAppStore = create<AppState & AppActions>()(
           milestones: state.milestones,
           consulterStates: state.consulterStates,
           chatInput: state.chatInput,
+          isSendingMessage: state.isSendingMessage,
           isInitialized: state.isInitialized,
           taskName: state.taskName
         })
@@ -574,15 +637,25 @@ export const useAppStore = create<AppState & AppActions>()(
           // Recalculate layout after loading
           get().recalculateLayout()
         } else {
-          // Load sample data if no saved state exists
-          const { 
-            sampleCheckpoints, 
-            sampleMilestones
-          } = await import('@/lib/sampleData')
+          // Load initial data through service layer
+          const { serviceAdapter } = await import('@/services')
+          const { checkpoints, milestones } = await serviceAdapter.loadInitialData()
+          
+          // Convert arrays to records for store compatibility
+          const checkpointsRecord: Record<string, Checkpoint> = {}
+          const milestonesRecord: Record<string, Milestone> = {}
+          
+          checkpoints.forEach(cp => {
+            checkpointsRecord[cp.id] = cp
+          })
+          
+          milestones.forEach(ms => {
+            milestonesRecord[ms.id] = ms
+          })
           
           set({
-            checkpoints: sampleCheckpoints,
-            milestones: sampleMilestones,
+            checkpoints: checkpointsRecord,
+            milestones: milestonesRecord,
             currentCheckpointId: 'c1'
           })
           

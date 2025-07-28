@@ -7,11 +7,13 @@ export function ChatInput() {
   const { 
     currentCheckpointId, 
     addMessage, 
+    sendMessage,
     chatInput, 
     setChatInput, 
     checkpoints,
     createBranchCheckpoint,
-    setConsulterQuote
+    setConsulterQuote,
+    isSendingMessage
   } = useAppStore()
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -28,9 +30,11 @@ export function ChatInput() {
     }
   }, [chatInput])
 
-  const handleSend = () => {
-    if (!chatInput.trim() || !currentCheckpointId) return
+  const handleSend = async () => {
+    if (!chatInput.trim() || !currentCheckpointId || isSendingMessage) return
 
+    const messageContent = chatInput.trim()
+    
     // Always send to current checkpoint
     const targetCheckpointId = currentCheckpointId
     
@@ -45,26 +49,23 @@ export function ChatInput() {
         description: 'New branch created from backtrack'
       })
       
-      // Add the user message to the new branch checkpoint using explicit ID
+      // Send message to the new branch checkpoint using explicit ID
       if (newCheckpointId) {
+        // For branch checkpoints, use the old addMessage method for now
         addMessage({
           type: 'user',
-          content: chatInput.trim()
+          content: messageContent
         })
+        // TODO: Integrate AI response for branch checkpoints
       }
     } else {
-      // Normal message addition to current checkpoint
-      addMessage({
-        type: 'user',
-        content: chatInput.trim()
-      })
+      // Use service layer for normal message sending with AI response
+      await sendMessage(messageContent)
     }
 
     // Clear input and quote state
     setChatInput('')
     setConsulterQuote(null, null)
-
-    // TODO: Trigger AI response via API
   }
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -93,10 +94,10 @@ export function ChatInput() {
         {/* Send Button */}
         <button
           onClick={handleSend}
-          disabled={!chatInput.trim() || !currentCheckpointId}
+          disabled={!chatInput.trim() || !currentCheckpointId || isSendingMessage}
           className="w-[110px] h-[40px] bg-gradient-to-br from-[#7029FE] via-[#5E2DE9] to-[#3B67D5] shadow-[0_0_11.4px_-4px_rgba(48,48,48,0.25)] rounded-[15px] flex items-center justify-center text-white text-[14px] leading-[24px] font-medium hover:opacity-90 transition-opacity disabled:opacity-50"
         >
-          Send
+          {isSendingMessage ? 'Sending...' : 'Send'}
         </button>
       </div>
     </div>

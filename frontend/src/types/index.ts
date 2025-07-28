@@ -85,6 +85,7 @@ export interface AppState {
   
   // Chat state
   chatInput: string
+  isSendingMessage: boolean
   
   // UI state
   isInitialized: boolean

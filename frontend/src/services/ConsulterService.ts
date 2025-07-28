@@ -111,7 +111,7 @@ export class ConsulterService {
     await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 1500))
 
     // Use existing sample data logic for consistent mock behavior
-    // In a real implementation, this would be more sophisticated based on the question content
+    const { getIntentionsForRound } = await import('@/lib/sampleData')
     const mockRound = Math.floor(Math.random() * 3) + 1 // Random round 1-3
     const baseIntentions = getIntentionsForRound(mockRound)
 
@@ -128,13 +128,9 @@ export class ConsulterService {
     // Simulate API delay
     await new Promise(resolve => setTimeout(resolve, 1500 + Math.random() * 2000))
 
-    // Generate expression based on selected intentions and original question
-    const expression = this.createMockExpression(
-      request.selectedIntentions,
-      request.originalQuestion,
-      request.context,
-      request.quotedMessage
-    )
+    // Use sample expression data
+    const { sampleExpression } = await import('@/lib/sampleData')
+    const expression = sampleExpression.replace('{userInput}', request.originalQuestion)
 
     return {
       expression,

@@ -184,9 +184,9 @@ export class CheckpointService {
     // Simulate API delay
     await new Promise(resolve => setTimeout(resolve, 800))
 
-    // Return empty array - actual checkpoints are managed by frontend state
-    // In real implementation, this would fetch from backend
-    return []
+    // Use existing sample data
+    const { sampleCheckpoints } = await import('@/lib/sampleData')
+    return Object.values(sampleCheckpoints)
   }
 
   private async mockCreateCheckpoint(data: CreateCheckpointRequest): Promise<Checkpoint> {
