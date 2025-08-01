@@ -25,6 +25,8 @@ export interface Checkpoint {
   hasDecisionVote?: boolean // Whether this checkpoint has decision voting (green dot)
   achievesMilestone?: boolean // Whether this checkpoint achieves a milestone (yellow dot)
   isGoalUpdate?: boolean // Whether this is a goal update checkpoint (pure purple)
+  // Optimization for collision detection
+  hasBranchAncestor?: boolean // Whether this checkpoint or any ancestor is a branch type
 }
 
 export interface CheckpointSummary {

@@ -26,7 +26,7 @@ interface AppActions {
   createCheckpoint: (checkpoint: Omit<Checkpoint, 'id' | 'timestamp'>) => void
   createCheckpointAsync: (title: string, description: string, type?: 'normal' | 'branch', parentId?: string, milestoneId?: string) => Promise<Checkpoint>
   createBranchCheckpoint: (parentId: string, checkpoint: Omit<Checkpoint, 'id' | 'timestamp' | 'parentId' | 'branchId' | 'isActive' | 'position' | 'messages'>) => string
-  setCurrentCheckpoint: (checkpointId: string) => void
+  setCurrentCheckpoint: (checkpointId: string) => Promise<void>
   updateCheckpointSummary: (checkpointId: string, summary: Partial<Checkpoint['summary']>) => void
   recalculateLayout: () => void
   getAggregatedMessages: (checkpointId: string) => Message[]
@@ -51,6 +51,12 @@ interface AppActions {
   setExpressionAcceptedForConversation: (conversationId: string, isAccepted: boolean) => void
   incrementConsulterRound: () => void
   resetConsulter: () => void
+  
+  // Data synchronization
+  syncAllData: () => Promise<void>
+  
+  // Initial checkpoint creation
+  createInitialCheckpoints: (firstMessage: string, aiResponse: Message) => Promise<{ rootId: string; conversationId: string }>
   
   // Persistence
   saveToStorage: () => Promise<void>
@@ -84,10 +90,7 @@ export const useAppStore = create<AppState & AppActions>()(
 
     getCurrentConsulter: () => {
       const state = get()
-      const checkpointId = state.currentCheckpointId
-      if (!checkpointId) {
-        return initialConsulterState
-      }
+      const checkpointId = state.currentCheckpointId || '__initial__'
       return state.consulterStates[checkpointId] || initialConsulterState
     },
 
@@ -140,26 +143,49 @@ export const useAppStore = create<AppState & AppActions>()(
     sendMessage: async (content: string) => {
       const state = get()
       const checkpointId = state.currentCheckpointId
-      if (!checkpointId || !content.trim()) return
+      if (!content.trim()) return
 
       get().setSendingMessage(true)
 
       try {
         const { serviceAdapter } = await import('@/services')
         
-        // Send message through service layer
-        await serviceAdapter.sendChatMessage(
-          checkpointId,
-          content.trim(),
-          (userMessage) => {
-            // Add user message to store immediately
-            get().addMessage(userMessage)
-          },
-          (aiResponse) => {
-            // Add AI response to store when received
-            get().addMessage(aiResponse)
-          }
-        )
+        // Check if this is the first message (no valid checkpoint exists)
+        const isFirstMessage = !checkpointId || Object.keys(state.checkpoints).length === 0
+        
+        if (isFirstMessage) {
+          // First message - get AI response and create initial checkpoints
+          const response = await serviceAdapter.sendChatMessage(
+            '__initial__', // Use virtual ID for first message
+            content.trim(),
+            () => {}, // We'll handle messages ourselves
+            () => {}
+          )
+          
+          // Create initial checkpoints with actual AI response
+          await get().createInitialCheckpoints(content.trim(), response.aiResponse)
+          
+        } else {
+          // Regular message sending
+          await serviceAdapter.sendChatMessage(
+            checkpointId,
+            content.trim(),
+            (userMessage) => {
+              // Add user message to store immediately
+              get().addMessage(userMessage)
+            },
+            (aiResponse) => {
+              // Add AI response to store when received
+              get().addMessage(aiResponse)
+            }
+          )
+        }
+        
+        // Sync data after AI processing with a delay
+        setTimeout(async () => {
+          await get().syncAllData()
+        }, 3000)
+        
       } catch (error) {
         console.error('Failed to send message:', error)
         // TODO: Add proper error handling UI
@@ -170,14 +196,24 @@ export const useAppStore = create<AppState & AppActions>()(
 
     createCheckpoint: (checkpointData) => {
       const checkpointId = generateId()
+      const state = get()
+      
+      // Calculate hasBranchAncestor based on parent and own type
+      let hasBranchAncestor = checkpointData.type === 'branch'
+      if (!hasBranchAncestor && checkpointData.parentId) {
+        const parent = state.checkpoints[checkpointData.parentId]
+        hasBranchAncestor = parent?.hasBranchAncestor || false
+      }
+      
       const checkpoint: Checkpoint = {
         ...checkpointData,
         id: checkpointId,
-        timestamp: new Date()
+        timestamp: new Date(),
+        hasBranchAncestor
       }
       
-      set((state) => ({
-        checkpoints: { ...state.checkpoints, [checkpointId]: checkpoint },
+      set((currentState) => ({
+        checkpoints: { ...currentState.checkpoints, [checkpointId]: checkpoint },
         currentCheckpointId: checkpointId
       }))
       get().saveToStorage()
@@ -220,7 +256,8 @@ export const useAppStore = create<AppState & AppActions>()(
         type: 'branch', // Set type to 'branch'
         isActive: false,
         position: { x: 0, y: 0 }, // Will be calculated by layout
-        messages: []
+        messages: [],
+        hasBranchAncestor: true // Branch nodes always have branch ancestry
       }
       
       set((state) => ({
@@ -234,7 +271,11 @@ export const useAppStore = create<AppState & AppActions>()(
       return checkpointId
     },
 
-    setCurrentCheckpoint: (checkpointId) => {
+    setCurrentCheckpoint: async (checkpointId) => {
+      // Skip sync when no backend is available (temporary solution)
+      // TODO: Re-enable when backend is ready
+      // await get().syncAllData()
+      
       const state = get()
       const { updatedCheckpoints } = calculateActiveCheckpoints(
         state.checkpoints,
@@ -593,6 +634,109 @@ export const useAppStore = create<AppState & AppActions>()(
       }))
     },
 
+    syncAllData: async () => {
+      try {
+        const { serviceAdapter } = await import('@/services')
+        const { checkpoints, milestones } = await serviceAdapter.loadInitialData()
+        
+        // Convert arrays to records for store compatibility
+        const checkpointsRecord: Record<string, Checkpoint> = {}
+        const milestonesRecord: Record<string, Milestone> = {}
+        
+        checkpoints.forEach(checkpoint => {
+          checkpointsRecord[checkpoint.id] = checkpoint
+        })
+        
+        milestones.forEach(milestone => {
+          milestonesRecord[milestone.id] = milestone
+        })
+        
+        // Update store with latest data
+        set((state) => ({
+          checkpoints: checkpointsRecord,
+          milestones: milestonesRecord
+        }))
+        
+        // Recalculate layout after sync
+        get().recalculateLayout()
+        
+      } catch (error) {
+        console.error('Failed to sync data:', error)
+        // Silent failure to not disrupt user experience
+      }
+    },
+
+    createInitialCheckpoints: async (firstMessage: string, aiResponse: Message) => {
+      try {
+        const { serviceAdapter } = await import('@/services')
+        
+        // Create empty root checkpoint
+        const rootCheckpoint = await serviceAdapter.createCheckpoint(
+          'Starting Point',
+          'Initial state of the MemoTree for recording initial thoughts and consultations',
+          'normal'
+        )
+        
+        // Migrate virtual consulter state to root checkpoint
+        const state = get()
+        const virtualConsulterState = state.consulterStates['__initial__']
+        if (virtualConsulterState) {
+          const newConsulterStates = { ...state.consulterStates }
+          newConsulterStates[rootCheckpoint.id] = virtualConsulterState
+          delete newConsulterStates['__initial__']
+          
+          set((currentState) => ({
+            consulterStates: newConsulterStates
+          }))
+        }
+        
+        // Create first conversation checkpoint with the message
+        const conversationCheckpoint = await serviceAdapter.createCheckpoint(
+          '', // Temporary title - will be generated by AI when next checkpoint is created
+          firstMessage, // Use first message as temporary description
+          'normal',
+          rootCheckpoint.id
+        )
+        
+        // Add messages to conversation checkpoint
+        const userMessage: Message = {
+          id: generateId(),
+          type: 'user',
+          content: firstMessage,
+          timestamp: new Date()
+        }
+        
+        // Add both checkpoints to store
+        set((currentState) => ({
+          checkpoints: {
+            ...currentState.checkpoints,
+            [rootCheckpoint.id]: {
+              ...rootCheckpoint,
+              messages: [], // Root checkpoint has no messages
+              hasBranchAncestor: false // Root checkpoint has no branch ancestry
+            },
+            [conversationCheckpoint.id]: {
+              ...conversationCheckpoint,
+              messages: [userMessage, aiResponse],
+              hasBranchAncestor: false // Normal checkpoint from root has no branch ancestry
+            }
+          },
+          currentCheckpointId: conversationCheckpoint.id
+        }))
+        
+        get().recalculateLayout()
+        get().saveToStorage()
+        
+        return {
+          rootId: rootCheckpoint.id,
+          conversationId: conversationCheckpoint.id
+        }
+        
+      } catch (error) {
+        console.error('Failed to create initial checkpoints:', error)
+        throw error
+      }
+    },
 
     saveToStorage: async () => {
       try {
@@ -656,11 +800,8 @@ export const useAppStore = create<AppState & AppActions>()(
           set({
             checkpoints: checkpointsRecord,
             milestones: milestonesRecord,
-            currentCheckpointId: 'c1'
+            currentCheckpointId: null // Start with no checkpoint selected
           })
-          
-          // Set initial active states
-          get().setCurrentCheckpoint('c1')
         }
       } catch (error) {
         console.error('Failed to load state from storage:', error)

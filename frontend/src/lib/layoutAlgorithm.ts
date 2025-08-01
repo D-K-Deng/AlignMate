@@ -20,6 +20,31 @@ const CHECKPOINT_SPACING_Y = 80 // Vertical spacing between checkpoints
 const BRANCH_OFFSET_X = -80 // Horizontal offset for branch checkpoints
 const MAINLINE_X = 0 // X position for mainline checkpoints
 
+// Position occupancy management for collision detection
+class PositionManager {
+  private occupiedPositions = new Set<string>()
+  
+  addPosition(x: number, y: number): void {
+    this.occupiedPositions.add(`${x},${y}`)
+  }
+  
+  isOccupied(x: number, y: number): boolean {
+    return this.occupiedPositions.has(`${x},${y}`)
+  }
+  
+  clear(): void {
+    this.occupiedPositions.clear()
+  }
+  
+  findAvailableXPosition(targetY: number, baseX: number): number {
+    let currentX = baseX
+    while (this.isOccupied(currentX, targetY)) {
+      currentX -= 80 // Move further left
+    }
+    return currentX
+  }
+}
+
 /**
  * Calculate layout positions for all checkpoints in a tree structure
  * with support for branching based on checkpoint.type
@@ -34,6 +59,9 @@ export function calculateLayout(
     milestonePositions: {},
     milestoneStatuses: {}
   }
+
+  // Initialize position manager for collision detection
+  const positionManager = new PositionManager()
 
   // Build parent-children relationships
   const checkpointsByParent: Record<string, Checkpoint[]> = {}
@@ -70,17 +98,27 @@ export function calculateLayout(
         }
         branchCountByParent[parentId]++
         
-        x = parentPosition.x + BRANCH_OFFSET_X - (branchCountByParent[parentId] - 1) * 80
+        const baseX = parentPosition.x + BRANCH_OFFSET_X - (branchCountByParent[parentId] - 1) * 80
         y = parentPosition.y + CHECKPOINT_SPACING_Y
+        
+        // Use collision detection for branch nodes
+        x = positionManager.findAvailableXPosition(y, baseX)
         connectionType = 'branch'
       } else {
-        // Normal checkpoint: positioned below parent
+        // Normal checkpoint: check if it needs collision detection
         x = parentPosition.x
         y = parentPosition.y + CHECKPOINT_SPACING_Y + (normalChildIndex * CHECKPOINT_SPACING_Y)
         normalChildIndex++
         connectionType = 'mainline'
+        
+        // If this normal node has branch ancestry, apply collision detection
+        if (checkpoint.hasBranchAncestor) {
+          x = positionManager.findAvailableXPosition(y, x)
+        }
       }
 
+      // Record the position as occupied
+      positionManager.addPosition(x, y)
       result.checkpoints[checkpoint.id] = { x, y }
 
       // Add connection from parent to child (skip if parent is root)
@@ -104,6 +142,9 @@ export function calculateLayout(
       x: MAINLINE_X,
       y: index * CHECKPOINT_SPACING_Y
     }
+    
+    // Record root position as occupied
+    positionManager.addPosition(position.x, position.y)
     result.checkpoints[checkpoint.id] = position
     layoutChildren(checkpoint.id, position, false)
   })

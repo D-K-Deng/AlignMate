@@ -36,7 +36,7 @@ export function Consulter() {
       const { serviceAdapter } = await import('@/services')
       const result = await serviceAdapter.processConsulterWorkflow(
         adviceInput.trim(),
-        getCurrentConsulter().quotedCheckpointId || 'default',
+        getCurrentConsulter().quotedCheckpointId || '__initial__',
         undefined, // context
         consulter.quote || undefined // quotedMessage
       )
@@ -92,7 +92,7 @@ export function Consulter() {
       const expression = await serviceAdapter.generateConsulterExpression(
         selectedSuggestions.map(s => s.content),
         latestConversation.userQuestion,
-        getCurrentConsulter().quotedCheckpointId || 'default',
+        getCurrentConsulter().quotedCheckpointId || '__initial__',
         undefined, // context
         consulter.quote || undefined // quotedMessage
       )

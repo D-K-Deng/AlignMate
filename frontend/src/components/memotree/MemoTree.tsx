@@ -106,7 +106,7 @@ export function MemoTree() {
                           : 'bg-[radial-gradient(77.27%_77.27%_at_31.82%_22.73%,#CDCBFF_0%,#FFF4F4_100%)] shadow-[0px_1px_8.9px_-4px_rgba(0,0,0,0.25)]'
                         : 'bg-[#9E9E9E] border-2 border-[#757575] shadow-[0px_1px_8.9px_-4px_rgba(0,0,0,0.25)]'
                     }`}
-                    onClick={() => setCurrentCheckpoint(checkpoint.id)}
+                    onClick={async () => await setCurrentCheckpoint(checkpoint.id)}
                     title={checkpoint.title}
                   >
                     {/* Status indicators with smart positioning to avoid overlap */}
@@ -176,37 +176,53 @@ export function MemoTree() {
                   />
                 )
               } else if (!isMainlineConnection) {
-                // Branch connection - L-shaped line from parent left to branch top
-                const parentLeftX = startX - 15 // Left side of parent checkpoint
-                const parentCenterY = fromPosition.y // Center Y of parent checkpoint  
-                const branchTopX = endX // Center X of branch checkpoint (negative value like -80)
-                const branchTopY = endY // Top of branch checkpoint
-                // Since branch is on the left (negative X), we need to start from parent left and go further left
-                const horizontalStartX = Math.min(parentLeftX, branchTopX) // Leftmost point
-                const horizontalWidth = Math.abs(parentLeftX - branchTopX) // Distance between points
+                // Branch connection - diagonal line from parent edge to branch edge
+                const parentCenterX = fromPosition.x
+                const parentCenterY = fromPosition.y
+                const branchCenterX = toPosition.x
+                const branchCenterY = toPosition.y
+                
+                // Calculate direction vector
+                const deltaX = branchCenterX - parentCenterX
+                const deltaY = branchCenterY - parentCenterY
+                const totalLength = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
+                
+                // Handle edge case where nodes are at the same position
+                if (totalLength === 0) {
+                  return null // Skip rendering if nodes overlap
+                }
+                
+                // Node radius is ~15px, adjust start and end points to connect at node edges
+                const nodeRadius = 15
+                const startX = parentCenterX + (deltaX / totalLength) * nodeRadius
+                const startY = parentCenterY + (deltaY / totalLength) * nodeRadius
+                const endX = branchCenterX - (deltaX / totalLength) * nodeRadius
+                const endY = branchCenterY - (deltaY / totalLength) * nodeRadius
+                
+                // Recalculate for adjusted start/end points
+                const adjustedDeltaX = endX - startX
+                const adjustedDeltaY = endY - startY
+                const adjustedLength = Math.sqrt(adjustedDeltaX * adjustedDeltaX + adjustedDeltaY * adjustedDeltaY)
+                const angle = Math.atan2(adjustedDeltaY, adjustedDeltaX) * (180 / Math.PI)
+                
+                // Safety checks for invalid values
+                if (!isFinite(adjustedLength) || !isFinite(angle) || adjustedLength <= 0) {
+                  return null // Skip rendering if calculations are invalid
+                }
+                
                 return (
-                  <div key={`connection-${index}`}>
-                    {/* Horizontal line from parent left to branch X position */}
-                    <div
-                      className="absolute bg-[#CDCBFF]"
-                      style={{
-                        left: `${horizontalStartX}px`,
-                        top: `${parentCenterY}px`,
-                        width: `${horizontalWidth}px`,
-                        height: '2px'
-                      }}
-                    />
-                    {/* Vertical line from horizontal line down to branch top */}
-                    <div
-                      className="absolute w-[2px] bg-[#CDCBFF]"
-                      style={{
-                        left: `${branchTopX}px`,
-                        top: `${parentCenterY}px`,
-                        width: '2px',
-                        height: `${Math.abs(branchTopY - parentCenterY)}px`
-                      }}
-                    />
-                  </div>
+                  <div
+                    key={`connection-${index}`}
+                    className="absolute bg-[#CDCBFF]"
+                    style={{
+                      left: `${startX}px`,
+                      top: `${startY}px`,
+                      width: `${adjustedLength}px`,
+                      height: '2px',
+                      transform: `rotate(${angle}deg)`,
+                      transformOrigin: '0 50%'
+                    }}
+                  />
                 )
               }
               return null

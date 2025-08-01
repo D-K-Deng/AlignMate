@@ -33,30 +33,6 @@ export class MilestoneService {
     }
   }
 
-  /**
-   * Refresh milestones based on current checkpoint state
-   * This might trigger backend to recalculate milestone statuses
-   */
-  async refreshMilestones(currentCheckpointId: string): Promise<Milestone[]> {
-    try {
-      if (apiClient.isMockMode()) {
-        return this.mockRefreshMilestones(currentCheckpointId)
-      }
-
-      const response = await apiClient.post<Milestone[]>('/milestones/refresh', {
-        currentCheckpointId
-      })
-      
-      if (!response.success) {
-        throw new ServiceException('REFRESH_MILESTONES_FAILED', response.message || 'Failed to refresh milestones')
-      }
-
-      return response.data
-    } catch (error) {
-      console.error('MilestoneService.refreshMilestones error:', error)
-      throw error
-    }
-  }
 
   /**
    * Get milestone details by ID
@@ -91,16 +67,6 @@ export class MilestoneService {
     return Object.values(sampleMilestones)
   }
 
-  private async mockRefreshMilestones(currentCheckpointId: string): Promise<Milestone[]> {
-    // Simulate API delay
-    await new Promise(resolve => setTimeout(resolve, 800))
-
-    // Mock milestone refresh - in real implementation, backend would recalculate
-    console.log(`Mock: Refreshing milestones for checkpoint ${currentCheckpointId}`)
-    
-    // Return empty array for mock
-    return []
-  }
 
   private async mockGetMilestone(milestoneId: string): Promise<Milestone> {
     // Simulate API delay

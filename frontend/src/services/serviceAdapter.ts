@@ -167,17 +167,11 @@ export class ServiceAdapter {
   /**
    * Sync milestones with backend
    */
-  async syncMilestones(currentCheckpointId?: string): Promise<Milestone[]> {
+  async syncMilestones(): Promise<Milestone[]> {
     try {
       serviceLogger.info('ServiceAdapter', 'syncMilestones', 'Syncing milestones with backend')
       
-      let milestones: Milestone[]
-      
-      if (currentCheckpointId) {
-        milestones = await milestoneService.refreshMilestones(currentCheckpointId)
-      } else {
-        milestones = await milestoneService.getMilestones()
-      }
+      const milestones = await milestoneService.getMilestones()
       
       serviceLogger.info('ServiceAdapter', 'syncMilestones', `Synced ${milestones.length} milestones`)
       return milestones
