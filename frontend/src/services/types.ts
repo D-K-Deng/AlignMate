@@ -49,17 +49,25 @@ export interface GenerateExpressionResponse {
 }
 
 // ===== Checkpoint Service Types =====
-export interface CreateCheckpointRequest {
+export interface CreateCheckpointFromMessageRequest {
+  message: string
+  currentCheckpointId?: string
+}
+
+export interface CreateCheckpointFromMessageResponse {
+  checkpoint: Checkpoint | null // null if AI decides no checkpoint is needed
+}
+
+export interface CreateInitialCheckpointRequest {
   title: string
   description: string
-  type: 'normal' | 'branch'
+  type: 'normal'
   parentId?: string
   milestoneId?: string
 }
 
 export interface CreateBranchCheckpointRequest {
-  title: string
-  description: string
+  message: string
   parentId: string
 }
 
@@ -76,6 +84,18 @@ export interface UpdateCheckpointSummaryRequest {
 // ===== Milestone Service Types =====
 export interface GetMilestonesRequest {
   checkpointId?: string // Get milestones related to specific checkpoint
+}
+
+export interface GenerateMilestonesRequest {
+  msg: string // Message content to generate milestones from
+}
+
+export interface GenerateMilestonesResponse {
+  milestones: Array<{
+    _id: string
+    title: string
+    description: string
+  }>
 }
 
 // ===== Error Types =====

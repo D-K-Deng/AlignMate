@@ -2,7 +2,9 @@ import { Checkpoint, Message } from '@/types'
 import { generateId } from '@/lib/utils'
 import { apiClient } from './apiClient'
 import { 
-  CreateCheckpointRequest,
+  CreateCheckpointFromMessageRequest,
+  CreateCheckpointFromMessageResponse,
+  CreateInitialCheckpointRequest,
   CreateBranchCheckpointRequest,
   AddMessagesToCheckpointRequest,
   UpdateCheckpointSummaryRequest,
@@ -33,23 +35,51 @@ export class CheckpointService {
   }
 
   /**
-   * Create a new checkpoint
+   * Create a checkpoint for initialization purposes
    */
-  async createCheckpoint(data: CreateCheckpointRequest): Promise<Checkpoint> {
+  async createInitialCheckpoint(data: CreateInitialCheckpointRequest): Promise<Checkpoint> {
     try {
       if (apiClient.isMockMode()) {
-        return this.mockCreateCheckpoint(data)
+        return this.mockCreateInitialCheckpoint(data)
       }
 
-      const response = await apiClient.post<Checkpoint>('/checkpoints', data)
+      const response = await apiClient.post<Checkpoint>('/checkpoints/initial', data)
       
       if (!response.success) {
-        throw new ServiceException('CREATE_CHECKPOINT_FAILED', response.message || 'Failed to create checkpoint')
+        throw new ServiceException('CREATE_INITIAL_CHECKPOINT_FAILED', response.message || 'Failed to create initial checkpoint')
       }
 
       return response.data
     } catch (error) {
-      console.error('CheckpointService.createCheckpoint error:', error)
+      console.error('CheckpointService.createInitialCheckpoint error:', error)
+      throw error
+    }
+  }
+
+  /**
+   * Create a checkpoint based on AI analysis of message content
+   * AI decides whether a new checkpoint is needed
+   */
+  async createCheckpointFromMessage(message: string, currentCheckpointId?: string): Promise<CreateCheckpointFromMessageResponse> {
+    const request: CreateCheckpointFromMessageRequest = {
+      message,
+      currentCheckpointId
+    }
+
+    try {
+      if (apiClient.isMockMode()) {
+        return this.mockCreateCheckpointFromMessage(request)
+      }
+
+      const response = await apiClient.post<CreateCheckpointFromMessageResponse>('/checkpoints', request)
+      
+      if (!response.success) {
+        throw new ServiceException('CREATE_CHECKPOINT_FROM_MESSAGE_FAILED', response.message || 'Failed to create checkpoint from message')
+      }
+
+      return response.data
+    } catch (error) {
+      console.error('CheckpointService.createCheckpointFromMessage error:', error)
       throw error
     }
   }
@@ -158,25 +188,6 @@ export class CheckpointService {
     }
   }
 
-  /**
-   * Delete a checkpoint
-   */
-  async deleteCheckpoint(checkpointId: string): Promise<void> {
-    try {
-      if (apiClient.isMockMode()) {
-        return this.mockDeleteCheckpoint(checkpointId)
-      }
-
-      const response = await apiClient.delete<void>(`/checkpoints/${checkpointId}`)
-      
-      if (!response.success) {
-        throw new ServiceException('DELETE_CHECKPOINT_FAILED', response.message || 'Failed to delete checkpoint')
-      }
-    } catch (error) {
-      console.error('CheckpointService.deleteCheckpoint error:', error)
-      throw error
-    }
-  }
 
   // ===== MOCK IMPLEMENTATIONS =====
 
@@ -189,7 +200,7 @@ export class CheckpointService {
     return Object.values(sampleCheckpoints)
   }
 
-  private async mockCreateCheckpoint(data: CreateCheckpointRequest): Promise<Checkpoint> {
+  private async mockCreateInitialCheckpoint(data: CreateInitialCheckpointRequest): Promise<Checkpoint> {
     // Simulate API delay
     await new Promise(resolve => setTimeout(resolve, 600))
 
@@ -209,24 +220,52 @@ export class CheckpointService {
     return checkpoint
   }
 
-  private async mockCreateBranchCheckpoint(data: CreateCheckpointRequest & { parentId: string }): Promise<Checkpoint> {
+  private async mockCreateBranchCheckpoint(data: CreateBranchCheckpointRequest & { parentId: string; type: 'branch' }): Promise<Checkpoint> {
     // Simulate API delay
     await new Promise(resolve => setTimeout(resolve, 700))
 
+    // Mock AI generation of title/description based on message
     const checkpoint: Checkpoint = {
       id: generateId(),
-      title: data.title,
+      title: `Branch: ${data.message.substring(0, 20)}...`, // Mock AI-generated title
       type: 'branch',
-      description: data.description,
+      description: `Branch created based on message: "${data.message}"`, // Mock AI-generated description
       timestamp: new Date(),
       parentId: data.parentId,
-      milestoneId: data.milestoneId,
+      milestoneId: undefined, // Will be determined by AI based on context
       isActive: false,
       position: { x: 0, y: 0 }, // Will be calculated by layout algorithm
       messages: []
     }
 
     return checkpoint
+  }
+
+  private async mockCreateCheckpointFromMessage(request: CreateCheckpointFromMessageRequest): Promise<CreateCheckpointFromMessageResponse> {
+    // Simulate API delay
+    await new Promise(resolve => setTimeout(resolve, 800 + Math.random() * 500))
+
+    // Mock AI decision: randomly decide whether to create a checkpoint (simulate AI logic)
+    const shouldCreateCheckpoint = Math.random() < 0.3 // 30% chance to create new checkpoint
+
+    if (!shouldCreateCheckpoint) {
+      return { checkpoint: null }
+    }
+
+    // Create a mock checkpoint based on message content
+    const checkpoint: Checkpoint = {
+      id: generateId(),
+      title: `New Milestone`, // Would be generated by AI
+      type: 'normal',
+      description: `Checkpoint created based on message: "${request.message.substring(0, 50)}..."`,
+      timestamp: new Date(),
+      parentId: request.currentCheckpointId,
+      isActive: false,
+      position: { x: 0, y: 0 },
+      messages: []
+    }
+
+    return { checkpoint }
   }
 
   private async mockAddMessagesToCheckpoint(request: AddMessagesToCheckpointRequest): Promise<Message[]> {

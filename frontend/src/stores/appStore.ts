@@ -28,6 +28,7 @@ interface AppActions {
   createBranchCheckpoint: (parentId: string, checkpoint: Omit<Checkpoint, 'id' | 'timestamp' | 'parentId' | 'branchId' | 'isActive' | 'position' | 'messages'>) => string
   setCurrentCheckpoint: (checkpointId: string) => Promise<void>
   updateCheckpointSummary: (checkpointId: string, summary: Partial<Checkpoint['summary']>) => void
+  addCheckpointFromGeneration: (checkpoint: Checkpoint) => void
   recalculateLayout: () => void
   getAggregatedMessages: (checkpointId: string) => Message[]
   
@@ -38,6 +39,7 @@ interface AppActions {
   // Milestone actions
   createMilestone: (milestone: Omit<Milestone, 'id' | 'timestamp'>) => void
   updateMilestone: (milestoneId: string, updates: Partial<Milestone>) => void
+  updateMilestonesFromGeneration: (generatedMilestones: Array<{ _id: string; title: string; description: string }>) => void
   
   // Consulter actions  
   getCurrentConsulter: () => ConsulterState  // getter for current consulter state
@@ -179,12 +181,27 @@ export const useAppStore = create<AppState & AppActions>()(
               get().addMessage(aiResponse)
             }
           )
+          
+          // Generate milestones and create checkpoint based on message content
+          try {
+            const [milestoneResponse, checkpointResponse] = await Promise.all([
+              serviceAdapter.generateMilestones(content.trim()),
+              serviceAdapter.createCheckpointFromMessage(content.trim(), checkpointId)
+            ])
+            
+            // Update milestones
+            get().updateMilestonesFromGeneration(milestoneResponse.milestones)
+            
+            // Update checkpoint if AI created one
+            if (checkpointResponse.checkpoint) {
+              get().addCheckpointFromGeneration(checkpointResponse.checkpoint)
+            }
+          } catch (error) {
+            console.warn('Failed to generate milestones or checkpoint:', error)
+            // Fallback to sync if generation fails
+            await get().syncAllData()
+          }
         }
-        
-        // Sync data after AI processing with a delay
-        setTimeout(async () => {
-          await get().syncAllData()
-        }, 3000)
         
       } catch (error) {
         console.error('Failed to send message:', error)
@@ -223,8 +240,10 @@ export const useAppStore = create<AppState & AppActions>()(
       try {
         const { serviceAdapter } = await import('@/services')
         
-        // Create checkpoint through service layer
-        const checkpoint = await serviceAdapter.createCheckpoint(title, description, type, parentId, milestoneId)
+        // Create checkpoint through service layer based on type
+        const checkpoint = type === 'branch' && parentId
+          ? await serviceAdapter.createBranchCheckpoint(parentId, description) // Use description as message for branch
+          : await serviceAdapter.createCheckpoint(title, description, 'normal', parentId, milestoneId)
         
         // Add to store
         set((state) => ({
@@ -412,6 +431,44 @@ export const useAppStore = create<AppState & AppActions>()(
           }
         }
       }))
+      get().saveToStorage()
+    },
+
+    updateMilestonesFromGeneration: (generatedMilestones: Array<{ _id: string; title: string; description: string }>) => {
+      const milestonesRecord: Record<string, Milestone> = {}
+      
+      generatedMilestones.forEach(generated => {
+        milestonesRecord[generated._id] = {
+          id: generated._id,
+          title: generated.title,
+          description: generated.description,
+          status: 'pending',
+          checkpoints: [],
+          timestamp: new Date()
+        }
+      })
+      
+      set((state) => ({
+        milestones: {
+          ...state.milestones,
+          ...milestonesRecord
+        }
+      }))
+      
+      get().recalculateLayout()
+      get().saveToStorage()
+    },
+
+    addCheckpointFromGeneration: (checkpoint: Checkpoint) => {
+      set((state) => ({
+        checkpoints: {
+          ...state.checkpoints,
+          [checkpoint.id]: checkpoint
+        },
+        currentCheckpointId: checkpoint.id // Set new AI-generated checkpoint as current
+      }))
+      
+      get().recalculateLayout()
       get().saveToStorage()
     },
 
@@ -797,10 +854,20 @@ export const useAppStore = create<AppState & AppActions>()(
             milestonesRecord[ms.id] = ms
           })
           
+          // Find the most recent checkpoint to set as current
+          const checkpointIds = Object.keys(checkpointsRecord)
+          const mostRecentCheckpointId = checkpointIds.length > 0 
+            ? checkpointIds.reduce((latest, id) => {
+                const current = checkpointsRecord[id]
+                const latestCheckpoint = checkpointsRecord[latest]
+                return current.timestamp > latestCheckpoint.timestamp ? id : latest
+              })
+            : null
+
           set({
             checkpoints: checkpointsRecord,
             milestones: milestonesRecord,
-            currentCheckpointId: null // Start with no checkpoint selected
+            currentCheckpointId: mostRecentCheckpointId // Set most recent checkpoint as current
           })
         }
       } catch (error) {

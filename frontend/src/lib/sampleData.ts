@@ -4,32 +4,32 @@ import { generateId } from '@/lib/utils'
 export const sampleMilestones: Record<string, Milestone> = {
   'm1': {
     id: 'm1',
-    title: '需求分析与架构设计',
-    description: '项目需求调研、技术选型和整体架构设计',
+    title: 'Requirements Analysis & Architecture Design',
+    description: 'Project requirements research, technology selection and overall architecture design',
     status: 'completed',
     checkpoints: ['c1'],
     timestamp: new Date('2024-01-01T10:00:00Z')
   },
   'm2': {
     id: 'm2',
-    title: '核心功能开发',
-    description: 'API设计、代码分析引擎实现、前端界面开发',
+    title: 'Core Feature Development',
+    description: 'API design, code analysis engine implementation, frontend interface development',
     status: 'completed',
     checkpoints: ['c2', 'c3', 'c3_1', 'c3_2'],
     timestamp: new Date('2024-01-02T10:00:00Z')
   },
   'm3': {
     id: 'm3',
-    title: '测试与性能优化',
-    description: '单元测试、集成测试、性能调优和代码质量提升',
+    title: 'Testing & Performance Optimization',
+    description: 'Unit testing, integration testing, performance tuning and code quality improvement',
     status: 'completed',
     checkpoints: ['c4', 'c5_1', 'c5', 'c6', 'c5_2'],
     timestamp: new Date('2024-01-02T15:00:00Z')
   },
   'm4': {
     id: 'm4',
-    title: '部署与运维',
-    description: '生产环境部署、监控配置、用户反馈收集',
+    title: 'Deployment & Operations',
+    description: 'Production environment deployment, monitoring configuration, user feedback collection',
     status: 'in_progress',
     checkpoints: ['c6_2'],
     timestamp: new Date('2024-01-02T16:00:00Z')

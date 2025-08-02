@@ -52,7 +52,7 @@ export interface IntentionSuggestion {
   id: string
   content: string
   selected: boolean
-  round?: number  // 标识这个intention来自哪一轮
+  round?: number  // Identifies which round this intention comes from
 }
 
 export interface ConsulterConversation {

@@ -2,6 +2,8 @@ import { Milestone } from '@/types'
 import { apiClient } from './apiClient'
 import { 
   GetMilestonesRequest,
+  GenerateMilestonesRequest,
+  GenerateMilestonesResponse,
   ServiceException 
 } from './types'
 
@@ -56,6 +58,32 @@ export class MilestoneService {
     }
   }
 
+  /**
+   * Generate new milestones based on message content
+   */
+  async generateMilestones(messageContent: string): Promise<GenerateMilestonesResponse> {
+    const request: GenerateMilestonesRequest = {
+      msg: messageContent
+    }
+
+    try {
+      if (apiClient.isMockMode()) {
+        return this.mockGenerateMilestones(request)
+      }
+
+      const response = await apiClient.post<GenerateMilestonesResponse>('/milestones/generate', request)
+      
+      if (!response.success) {
+        throw new ServiceException('GENERATE_MILESTONES_FAILED', response.message || 'Failed to generate milestones')
+      }
+
+      return response.data
+    } catch (error) {
+      console.error('MilestoneService.generateMilestones error:', error)
+      throw error
+    }
+  }
+
   // ===== MOCK IMPLEMENTATIONS =====
 
   private async mockGetMilestones(_request: GetMilestonesRequest): Promise<Milestone[]> {
@@ -83,6 +111,21 @@ export class MilestoneService {
     }
 
     return mockMilestone
+  }
+
+  private async mockGenerateMilestones(request: GenerateMilestonesRequest): Promise<GenerateMilestonesResponse> {
+    // Simulate API delay
+    await new Promise(resolve => setTimeout(resolve, 1500 + Math.random() * 1000))
+
+    // Use existing sample data - simulate backend returning generated milestones
+    const { sampleMilestones } = await import('@/lib/sampleData')
+    const milestones = Object.values(sampleMilestones).map(milestone => ({
+      _id: milestone.id,
+      title: milestone.title,
+      description: milestone.description
+    }))
+
+    return { milestones }
   }
 }
 
