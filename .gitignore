@@ -97,6 +97,7 @@ junit.xml
 *.code-workspace
 .history/
 .claude
+CLAUDE.md
 
 # ===== OS & System Files =====
 .DS_Store

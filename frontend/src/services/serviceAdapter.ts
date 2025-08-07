@@ -23,15 +23,12 @@ export class ServiceAdapter {
       
       const response = await chatService.sendMessage(checkpointId, content)
       
-      // Notify callbacks
+      // Notify callbacks (frontend will handle storing in UI state)
       onUserMessage?.(response.userMessage)
       onAiResponse?.(response.aiResponse)
       
-      // Add messages to checkpoint via service
-      await checkpointService.addMessagesToCheckpoint(checkpointId, [
-        response.userMessage,
-        response.aiResponse
-      ])
+      // Note: Messages are already saved to database by chatService.sendMessage
+      // No need to call addMessagesToCheckpoint again to avoid duplicates
       
       serviceLogger.info('ServiceAdapter', 'sendChatMessage', 'Message sent successfully')
       return response
@@ -55,9 +52,14 @@ export class ServiceAdapter {
     conversationId: string;
   }> {
     try {
-      serviceLogger.info('ServiceAdapter', 'processConsulterWorkflow', `Processing consulter question for checkpoint ${checkpointId}`)
+      serviceLogger.info('ServiceAdapter', 'processConsulterWorkflow', `Processing question: ${question}`)
+      console.log('ServiceAdapter.processConsulterWorkflow called with:', {
+        question,
+        checkpointId,
+        context,
+        quotedMessage
+      })
       
-      // Step 1: Get intention suggestions
       const intentions = await consulterService.getIntentionSuggestions(
         question,
         context,
@@ -65,11 +67,16 @@ export class ServiceAdapter {
         checkpointId
       )
       
+      console.log('ServiceAdapter.processConsulterWorkflow received intentions:', intentions)
       serviceLogger.debug('ServiceAdapter', 'processConsulterWorkflow', `Got ${intentions.length} intentions`)
       
+      // Ensure intentions is an array
+      const intentionsArray = Array.isArray(intentions) ? intentions : []
+      console.log('ServiceAdapter.processConsulterWorkflow - intentions array:', intentionsArray)
+      
       return {
-        intentions,
-        conversationId: `consulter-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
+        intentions: intentionsArray,
+        conversationId: `consulter-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`
       }
       
     } catch (error) {
@@ -120,6 +127,7 @@ export class ServiceAdapter {
   ): Promise<Checkpoint> {
     try {
       serviceLogger.info('ServiceAdapter', 'createCheckpoint', `Creating initial ${type} checkpoint: ${title}`)
+      console.log('ServiceAdapter.createCheckpoint called with:', { title, description, type, parentId, milestoneId })
       
       const checkpoint = await checkpointService.createInitialCheckpoint({
         title,
@@ -129,10 +137,12 @@ export class ServiceAdapter {
         milestoneId
       })
       
+      console.log('ServiceAdapter.createCheckpoint result:', checkpoint)
       serviceLogger.info('ServiceAdapter', 'createCheckpoint', `Initial checkpoint created: ${checkpoint.id}`)
       return checkpoint
       
     } catch (error) {
+      console.error('ServiceAdapter.createCheckpoint error:', error)
       serviceLogger.error('ServiceAdapter', 'createCheckpoint', 'Failed to create initial checkpoint', error as Error)
       throw error
     }

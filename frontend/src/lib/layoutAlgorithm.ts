@@ -151,9 +151,14 @@ export function calculateLayout(
 
   // Layout milestones with dynamic positioning based on current path
   if (milestones) {
-    const milestoneList = Object.values(milestones).sort((a, b) => 
-      new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-    )
+    const milestoneList = Object.values(milestones).sort((a, b) => {
+      // Project start milestone always comes first
+      if (a.type === 'project-start') return -1
+      if (b.type === 'project-start') return 1
+      
+      // Other milestones sorted by timestamp
+      return new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+    })
     
     // Get current path from root to current checkpoint
     const getCurrentPath = (currentCheckpointId: string | undefined): string[] => {

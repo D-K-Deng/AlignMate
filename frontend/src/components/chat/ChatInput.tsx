@@ -2,6 +2,7 @@
 
 import { useRef, useEffect } from 'react'
 import { useAppStore } from '@/stores/appStore'
+import { generateId } from '@/lib/utils'
 
 export function ChatInput() {
   const { 
@@ -17,6 +18,31 @@ export function ChatInput() {
   } = useAppStore()
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  
+  // Helper function to add message to a specific checkpoint
+  const addMessageToCheckpoint = (checkpointId: string, messageData: any) => {
+    const message = {
+      ...messageData,
+      id: messageData.id || generateId(),
+      timestamp: messageData.timestamp || new Date()
+    }
+    
+    // Get current state and update
+    const state = useAppStore.getState()
+    const targetCheckpoint = state.checkpoints[checkpointId]
+    if (targetCheckpoint) {
+      // Use the store's setState directly
+      useAppStore.setState((currentState) => ({
+        checkpoints: {
+          ...currentState.checkpoints,
+          [checkpointId]: {
+            ...currentState.checkpoints[checkpointId],
+            messages: [...(currentState.checkpoints[checkpointId]?.messages || []), message]
+          }
+        }
+      }))
+    }
+  }
 
   // Auto-resize textarea based on content
   useEffect(() => {
@@ -31,36 +57,61 @@ export function ChatInput() {
   }, [chatInput])
 
   const handleSend = async () => {
-    if (!chatInput.trim() || !currentCheckpointId || isSendingMessage) return
+    if (!chatInput.trim() || isSendingMessage) return
 
     const messageContent = chatInput.trim()
     
-    // Always send to current checkpoint
-    const targetCheckpointId = currentCheckpointId
-    
-    // Check if we're in backtrack state (has next checkpoint)
-    const isInBacktrackState = Object.values(checkpoints).some(cp => cp.parentId === targetCheckpointId)
-    
-    if (isInBacktrackState) {
-      // Create new branch checkpoint and get its ID
-      const newCheckpointId = createBranchCheckpoint(targetCheckpointId, {
-        title: `Branch from ${checkpoints[targetCheckpointId]?.title || 'Checkpoint'}`,
-        type: 'branch',
-        description: 'New branch created from backtrack'
-      })
-      
-      // Send message to the new branch checkpoint using explicit ID
-      if (newCheckpointId) {
-        // For branch checkpoints, use the old addMessage method for now
-        addMessage({
-          type: 'user',
-          content: messageContent
-        })
-        // TODO: Integrate AI response for branch checkpoints
-      }
-    } else {
-      // Use service layer for normal message sending with AI response
+    if (!currentCheckpointId) {
+      // First message - no checkpoint exists yet
       await sendMessage(messageContent)
+    } else {
+      // We have a current checkpoint
+      const targetCheckpointId = currentCheckpointId
+      
+      // Check if we're in backtrack state (has next checkpoint)
+      const isInBacktrackState = Object.values(checkpoints).some(cp => cp.parentId === targetCheckpointId)
+      
+      if (isInBacktrackState) {
+        // Create new branch checkpoint and get its real backend ID
+        const newCheckpointId = await createBranchCheckpoint(targetCheckpointId, {
+          title: `Branch from ${checkpoints[targetCheckpointId]?.title || 'Checkpoint'}`,
+          type: 'branch',
+          description: messageContent.trim()
+        })
+        
+        
+        // Send message to the new branch checkpoint with AI response
+        if (newCheckpointId) {
+          try {
+            // Use service layer to send message and get AI response for branch checkpoint
+            const { serviceAdapter } = await import('@/services')
+            const result = await serviceAdapter.sendChatMessage(
+              newCheckpointId,
+              messageContent.trim(),
+              (userMessage) => {
+                // Add user message to the specific branch checkpoint (not current)
+                addMessageToCheckpoint(newCheckpointId, userMessage)
+              },
+              (aiResponse) => {
+                // Add AI response to the specific branch checkpoint (not current)
+                addMessageToCheckpoint(newCheckpointId, aiResponse)
+              }
+            )
+            
+            console.log('Branch checkpoint message sent successfully:', result)
+          } catch (error) {
+            console.error('Failed to send message to branch checkpoint:', error)
+            // Fallback: just add user message
+            addMessage({
+              type: 'user',
+              content: messageContent
+            })
+          }
+        }
+      } else {
+        // Use service layer for normal message sending with AI response
+        await sendMessage(messageContent)
+      }
     }
 
     // Clear input and quote state
@@ -94,7 +145,7 @@ export function ChatInput() {
         {/* Send Button */}
         <button
           onClick={handleSend}
-          disabled={!chatInput.trim() || !currentCheckpointId || isSendingMessage}
+          disabled={!chatInput.trim() || isSendingMessage}
           className="w-[110px] h-[40px] bg-gradient-to-br from-[#7029FE] via-[#5E2DE9] to-[#3B67D5] shadow-[0_0_11.4px_-4px_rgba(48,48,48,0.25)] rounded-[15px] flex items-center justify-center text-white text-[14px] leading-[24px] font-medium hover:opacity-90 transition-opacity disabled:opacity-50"
         >
           {isSendingMessage ? 'Sending...' : 'Send'}

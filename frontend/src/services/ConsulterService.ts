@@ -28,17 +28,99 @@ export class ConsulterService {
     }
 
     try {
+      console.log('ConsulterService.getIntentionSuggestions called with:', request)
+      console.log('ConsulterService.getIntentionSuggestions - Mock mode?', apiClient.isMockMode())
+      
       if (apiClient.isMockMode()) {
+        console.log('ConsulterService.getIntentionSuggestions - Using mock implementation')
         return this.mockGetIntentionSuggestions(request)
       }
 
+      console.log('ConsulterService.getIntentionSuggestions - Making API call to /consulter/intentions')
       const response = await apiClient.post<IntentionSuggestion[]>('/consulter/intentions', request)
+      console.log('ConsulterService.getIntentionSuggestions - API response:', response)
       
       if (!response.success) {
         throw new ServiceException('GET_INTENTIONS_FAILED', response.message || 'Failed to get intention suggestions')
       }
 
-      return response.data
+      // Backend returns: {success: true, data: {allIntentions: [...]}}
+      let intentionsData: IntentionSuggestion[] = []
+      
+      if (response.data && typeof response.data === 'object' && (response.data as any).allIntentions) {
+        // Extract from the correct backend format and map fields
+        const backendIntentions = (response.data as any).allIntentions
+        
+        // Handle case where intentions might be a single object with description containing JSON
+        if (Array.isArray(backendIntentions)) {
+          intentionsData = backendIntentions.map((intention: any, index: number) => {
+            let content = intention.description || intention.content || ''
+            
+            // Check if content contains JSON format and try to parse it
+            if (content.includes('```json') || content.startsWith('[')) {
+              try {
+                // Clean up markdown code blocks
+                let cleanContent = content.replace(/```json\s*/g, '').replace(/```/g, '').trim()
+                const parsed = JSON.parse(cleanContent)
+                
+                if (Array.isArray(parsed)) {
+                  // If we got an array of intentions, return the first one's description for this item
+                  // and we'll handle the full array separately
+                  content = parsed[index]?.description || parsed[0]?.description || content
+                } else if (parsed.description) {
+                  content = parsed.description
+                }
+              } catch (e) {
+                console.warn('Failed to parse JSON content:', content)
+                // Keep original content if parsing fails
+              }
+            }
+            
+            return {
+              id: intention.id || `intention-${index}`,
+              content: content,
+              selected: false,
+              round: 1
+            }
+          })
+          
+          // Special handling: if we have a single intention containing JSON array, extract all intentions
+          if (backendIntentions.length === 1 && backendIntentions[0].description) {
+            const desc = backendIntentions[0].description
+            if (desc.includes('```json') || desc.startsWith('[')) {
+              try {
+                let cleanContent = desc.replace(/```json\s*/g, '').replace(/```/g, '').trim()
+                const parsed = JSON.parse(cleanContent)
+                
+                if (Array.isArray(parsed)) {
+                  intentionsData = parsed.map((item: any, index: number) => ({
+                    id: item.id || `intention-${index}`,
+                    content: item.description || item.content || '',
+                    selected: false,
+                    round: 1
+                  }))
+                }
+              } catch (e) {
+                console.warn('Failed to parse JSON array from single intention:', desc)
+              }
+            }
+          }
+        }
+      } else if (Array.isArray(response.data)) {
+        // Fallback: direct array format
+        intentionsData = response.data.map((intention: any, index: number) => ({
+          id: intention.id || `intention-${index}`,
+          content: intention.description || intention.content || '',
+          selected: false,
+          round: 1
+        }))
+      } else {
+        console.warn('ConsulterService.getIntentionSuggestions - Unexpected response format:', response.data)
+        intentionsData = []
+      }
+      
+      console.log('ConsulterService.getIntentionSuggestions - returning intentions:', intentionsData)
+      return intentionsData
     } catch (error) {
       console.error('ConsulterService.getIntentionSuggestions error:', error)
       throw error
@@ -75,7 +157,15 @@ export class ConsulterService {
         throw new ServiceException('GENERATE_EXPRESSION_FAILED', response.message || 'Failed to generate expression')
       }
 
-      return response.data
+      // Backend returns: {success: true, data: {expression: {expression: "...", conversationId: "..."}}}
+      if (response.data && typeof response.data === 'object' && (response.data as any).expression) {
+        return (response.data as any).expression
+      } else if (response.data && (response.data as any).expression && (response.data as any).conversationId) {
+        // Direct format
+        return response.data as GenerateExpressionResponse
+      } else {
+        throw new ServiceException('GENERATE_EXPRESSION_FAILED', 'Invalid response format from backend')
+      }
     } catch (error) {
       console.error('ConsulterService.generateExpression error:', error)
       throw error
@@ -107,6 +197,8 @@ export class ConsulterService {
   // ===== MOCK IMPLEMENTATIONS =====
 
   private async mockGetIntentionSuggestions(request: GetIntentionSuggestionsRequest): Promise<IntentionSuggestion[]> {
+    console.log('ConsulterService.mockGetIntentionSuggestions - Starting mock implementation with request:', request)
+    
     // Simulate API delay
     await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 1500))
 
@@ -115,12 +207,15 @@ export class ConsulterService {
     const mockRound = Math.floor(Math.random() * 3) + 1 // Random round 1-3
     const baseIntentions = getIntentionsForRound(mockRound)
 
+    console.log('ConsulterService.mockGetIntentionSuggestions - Base intentions from sample data:', baseIntentions)
+
     // Enhance intentions with context-aware content
     const contextualIntentions = baseIntentions.map(intention => ({
       ...intention,
       content: this.generateContextualIntention(intention.content, request.question, request.context)
     }))
 
+    console.log('ConsulterService.mockGetIntentionSuggestions - Returning contextual intentions:', contextualIntentions)
     return contextualIntentions
   }
 

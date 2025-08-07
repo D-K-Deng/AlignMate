@@ -95,6 +95,10 @@ export interface GenerateMilestonesResponse {
     _id: string
     title: string
     description: string
+    status?: string
+    checkpoints?: string[]
+    timestamp?: string
+    type?: string
   }>
 }
 

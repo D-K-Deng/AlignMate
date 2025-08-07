@@ -23,6 +23,12 @@ export class CheckpointService {
 
       const response = await apiClient.get<Checkpoint[]>('/checkpoints')
       
+      // Handle direct array response from backend (not wrapped in ApiResponse)
+      if (Array.isArray(response)) {
+        return response as Checkpoint[]
+      }
+      
+      // Handle wrapped ApiResponse format
       if (!response.success) {
         throw new ServiceException('GET_CHECKPOINTS_FAILED', response.message || 'Failed to get checkpoints')
       }
@@ -39,20 +45,80 @@ export class CheckpointService {
    */
   async createInitialCheckpoint(data: CreateInitialCheckpointRequest): Promise<Checkpoint> {
     try {
+      console.log('CheckpointService.createInitialCheckpoint called with:', data)
+      
       if (apiClient.isMockMode()) {
+        console.log('Using mock mode for checkpoint creation')
         return this.mockCreateInitialCheckpoint(data)
       }
 
-      const response = await apiClient.post<Checkpoint>('/checkpoints/initial', data)
-      
-      if (!response.success) {
-        throw new ServiceException('CREATE_INITIAL_CHECKPOINT_FAILED', response.message || 'Failed to create initial checkpoint')
+      // Add required fields for backend compatibility
+      const backendData = {
+        ...data,
+        timestamp: new Date().toISOString(),
+        position: { x: 0, y: 0 }, // Will be recalculated by layout algorithm
+        summary: null,
+        isActive: false,
+        messages: [],
+        // Ensure optional fields are explicitly set
+        parentId: data.parentId || null,
+        milestoneId: data.milestoneId || null
       }
-
-      return response.data
+      
+      console.log('Sending to backend:', backendData)
+      const response = await apiClient.post<Checkpoint>('/checkpoints', backendData)
+      console.log('Backend response:', response)
+      
+      // Handle direct Checkpoint response from backend (not wrapped in ApiResponse)
+      if (response && typeof response === 'object' && ('_id' in response || 'id' in response)) {
+        const rawCheckpoint = response as any
+        // Map _id to id if needed
+        const checkpoint: Checkpoint = {
+          ...rawCheckpoint,
+          id: rawCheckpoint._id || rawCheckpoint.id,
+          _id: undefined // Remove _id field
+        }
+        return checkpoint
+      }
+      
+      // Handle wrapped ApiResponse format (fallback)
+      if (response && typeof response === 'object' && 'success' in response) {
+        const apiResponse = response as any
+        if (!apiResponse.success) {
+          throw new ServiceException('CREATE_INITIAL_CHECKPOINT_FAILED', apiResponse.message || 'Failed to create initial checkpoint')
+        }
+        return apiResponse.data
+      }
+      
+      throw new ServiceException('CREATE_INITIAL_CHECKPOINT_FAILED', 'Invalid response format')
     } catch (error) {
       console.error('CheckpointService.createInitialCheckpoint error:', error)
       throw error
+    }
+  }
+
+  /**
+   * Ask AI whether a checkpoint is needed for this message
+   */
+  async shouldCreateCheckpoint(message: Message, checkpointId: string): Promise<boolean> {
+    try {
+      if (apiClient.isMockMode()) {
+        // In mock mode, randomly decide (30% chance)
+        return Math.random() < 0.3
+      }
+
+      const messageWithCheckpoint = { ...message, checkpointId }
+      const response = await apiClient.post<any>('/checkpoints/generate', messageWithCheckpoint)
+      
+      if (!response.success) {
+        throw new ServiceException('CHECKPOINT_GENERATE_FAILED', response.message || 'Failed to check if checkpoint needed')
+      }
+
+      return response.data.needDot === 'yes'
+    } catch (error) {
+      console.error('CheckpointService.shouldCreateCheckpoint error:', error)
+      // Fallback: don't create checkpoint if AI call fails
+      return false
     }
   }
 
@@ -61,23 +127,37 @@ export class CheckpointService {
    * AI decides whether a new checkpoint is needed
    */
   async createCheckpointFromMessage(message: string, currentCheckpointId?: string): Promise<CreateCheckpointFromMessageResponse> {
-    const request: CreateCheckpointFromMessageRequest = {
-      message,
-      currentCheckpointId
-    }
-
     try {
       if (apiClient.isMockMode()) {
+        const request: CreateCheckpointFromMessageRequest = { message, currentCheckpointId }
         return this.mockCreateCheckpointFromMessage(request)
       }
 
-      const response = await apiClient.post<CreateCheckpointFromMessageResponse>('/checkpoints', request)
-      
-      if (!response.success) {
-        throw new ServiceException('CREATE_CHECKPOINT_FROM_MESSAGE_FAILED', response.message || 'Failed to create checkpoint from message')
+      // Create a message object to send to AI for analysis
+      const messageObj: Message = {
+        id: generateId(),
+        type: 'user',
+        content: message,
+        timestamp: new Date()
       }
 
-      return response.data
+      // Ask AI if we should create a checkpoint
+      const shouldCreate = await this.shouldCreateCheckpoint(messageObj, currentCheckpointId || 'unknown')
+      
+      if (!shouldCreate) {
+        return { checkpoint: null }
+      }
+
+      // AI says yes, create a checkpoint with AI-generated title and description
+      // For now, use the message as description and let AI improve it later
+      const checkpoint = await this.createInitialCheckpoint({
+        title: `Checkpoint: ${message.substring(0, 50)}...`, // Temporary title
+        description: message,
+        type: 'normal',
+        parentId: currentCheckpointId
+      })
+
+      return { checkpoint }
     } catch (error) {
       console.error('CheckpointService.createCheckpointFromMessage error:', error)
       throw error
@@ -88,24 +168,53 @@ export class CheckpointService {
    * Create a branch checkpoint from a parent
    */
   async createBranchCheckpoint(parentId: string, data: CreateBranchCheckpointRequest): Promise<Checkpoint> {
+    // Map frontend data to backend expected format
     const requestData = {
-      ...data,
+      title: `Branch Checkpoint`,  // Or could use data.message as title
+      description: data.message,
+      timestamp: new Date().toISOString(),
       parentId,
+      milestoneId: null,
+      position: { x: 0, y: 0 },
+      summary: null,
       type: 'branch' as const
     }
 
     try {
       if (apiClient.isMockMode()) {
-        return this.mockCreateBranchCheckpoint(requestData)
+        // Mock method expects CreateBranchCheckpointRequest format
+        const mockData: CreateBranchCheckpointRequest & { parentId: string; type: 'branch' } = {
+          message: data.message,
+          parentId: parentId,
+          type: 'branch'
+        }
+        return this.mockCreateBranchCheckpoint(mockData)
       }
 
       const response = await apiClient.post<Checkpoint>('/checkpoints/branch', requestData)
       
-      if (!response.success) {
-        throw new ServiceException('CREATE_BRANCH_FAILED', response.message || 'Failed to create branch checkpoint')
+      // Handle direct Checkpoint response from backend (not wrapped in ApiResponse)
+      if (response && typeof response === 'object' && ('_id' in response || 'id' in response)) {
+        const rawCheckpoint = response as any
+        // Map _id to id if needed
+        const checkpoint: Checkpoint = {
+          ...rawCheckpoint,
+          id: rawCheckpoint._id || rawCheckpoint.id,
+          _id: undefined // Remove _id field
+        }
+        return checkpoint
       }
-
-      return response.data
+      
+      // Handle wrapped ApiResponse format (fallback)
+      if (response && typeof response === 'object' && 'success' in response) {
+        const apiResponse = response as any
+        if (!apiResponse.success) {
+          throw new ServiceException('CREATE_BRANCH_FAILED', apiResponse.message || 'Failed to create branch checkpoint')
+        }
+        return apiResponse.data
+      }
+      
+      throw new ServiceException('CREATE_BRANCH_FAILED', 'Invalid response format')
     } catch (error) {
       console.error('CheckpointService.createBranchCheckpoint error:', error)
       throw error

@@ -24,13 +24,14 @@ export class ChatService {
         return this.mockSendMessage(request)
       }
 
-      const response = await apiClient.post<SendMessageResponse>('/chat/send', request)
+      const response = await apiClient.post<any>('/chat/send', request)
       
       if (!response.success) {
         throw new ServiceException('SEND_MESSAGE_FAILED', response.message || 'Failed to send message')
       }
 
-      return response.data
+      // Backend returns wrapped format: {success: true, data: {userMessage, aiResponse}}
+      return response.data as SendMessageResponse
     } catch (error) {
       console.error('ChatService.sendMessage error:', error)
       throw error

@@ -20,6 +20,14 @@ export function ConsulterIntentionList({
 
   // 分离当前轮和历史intention
   const currentRoundSuggestions = suggestions.filter(s => s.round === currentRound)
+  
+  // Debug logging
+  console.log('ConsulterIntentionList Debug:', {
+    allSuggestions: suggestions,
+    currentRound,
+    currentRoundSuggestions,
+    suggestionsWithRounds: suggestions.map(s => ({ id: s.id, content: s.content, round: s.round }))
+  })
 
   return (
     <>

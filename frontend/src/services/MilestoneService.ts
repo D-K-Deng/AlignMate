@@ -22,13 +22,24 @@ export class MilestoneService {
         return this.mockGetMilestones(request)
       }
 
-      const response = await apiClient.get<Milestone[]>('/milestones', request)
+      const response = await apiClient.get<any>('/milestones', request)
       
       if (!response.success) {
         throw new ServiceException('GET_MILESTONES_FAILED', response.message || 'Failed to get milestones')
       }
 
-      return response.data
+      // Backend returns {success: true, data: {milestones: Milestone[]}}
+      const rawMilestones = response.data.milestones || []
+      
+      // Map _id to id and convert timestamp
+      const milestones: Milestone[] = rawMilestones.map((rawMilestone: any) => ({
+        ...rawMilestone,
+        id: rawMilestone._id || rawMilestone.id,
+        timestamp: new Date(rawMilestone.timestamp),
+        _id: undefined // Remove _id field
+      }))
+      
+      return milestones
     } catch (error) {
       console.error('MilestoneService.getMilestones error:', error)
       throw error
@@ -45,13 +56,23 @@ export class MilestoneService {
         return this.mockGetMilestone(milestoneId)
       }
 
-      const response = await apiClient.get<Milestone>(`/milestones/${milestoneId}`)
+      const response = await apiClient.get<any>(`/milestones/${milestoneId}`)
       
       if (!response.success) {
         throw new ServiceException('GET_MILESTONE_FAILED', response.message || 'Failed to get milestone')
       }
 
-      return response.data
+      const rawMilestone = response.data
+      
+      // Map _id to id and convert timestamp
+      const milestone: Milestone = {
+        ...rawMilestone,
+        id: rawMilestone._id || rawMilestone.id,
+        timestamp: new Date(rawMilestone.timestamp),
+        _id: undefined
+      }
+
+      return milestone
     } catch (error) {
       console.error('MilestoneService.getMilestone error:', error)
       throw error
@@ -71,13 +92,25 @@ export class MilestoneService {
         return this.mockGenerateMilestones(request)
       }
 
-      const response = await apiClient.post<GenerateMilestonesResponse>('/milestones/generate', request)
+      const response = await apiClient.post<any>('/milestones/generate', request)
       
       if (!response.success) {
         throw new ServiceException('GENERATE_MILESTONES_FAILED', response.message || 'Failed to generate milestones')
       }
 
-      return response.data
+      // Backend returns {success: true, data: {milestones: FullMilestone[]}}
+      // Frontend now preserves complete milestone data
+      const rawMilestones = response.data.milestones || []
+      const completeMilestones = rawMilestones.map((rawMilestone: any) => ({
+        _id: rawMilestone._id,
+        title: rawMilestone.title,
+        description: rawMilestone.description,
+        status: rawMilestone.status,
+        checkpoints: rawMilestone.checkpoints || [],
+        timestamp: rawMilestone.timestamp
+      }))
+
+      return { milestones: completeMilestones }
     } catch (error) {
       console.error('MilestoneService.generateMilestones error:', error)
       throw error
@@ -122,7 +155,10 @@ export class MilestoneService {
     const milestones = Object.values(sampleMilestones).map(milestone => ({
       _id: milestone.id,
       title: milestone.title,
-      description: milestone.description
+      description: milestone.description,
+      status: milestone.status,
+      checkpoints: milestone.checkpoints,
+      timestamp: milestone.timestamp.toISOString()
     }))
 
     return { milestones }

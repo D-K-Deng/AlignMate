@@ -46,6 +46,7 @@ export interface Milestone {
   status: 'completed' | 'in_progress' | 'pending'
   checkpoints: string[]
   timestamp: Date
+  type?: 'project-start' | 'normal' // Type to control sorting order
 }
 
 export interface IntentionSuggestion {

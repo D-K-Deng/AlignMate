@@ -131,7 +131,7 @@ export class ApiClient {
   /**
    * Mock mode for development - returns mock data instead of making real requests
    */
-  private mockMode = !this.isProduction && process.env.NEXT_PUBLIC_USE_MOCK_API !== 'false'
+  private mockMode = process.env.NEXT_PUBLIC_USE_MOCK_API === 'true'
 
   /**
    * Check if running in mock mode

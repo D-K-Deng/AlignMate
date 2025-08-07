@@ -19,12 +19,18 @@ export function Consulter() {
     setExpressionAcceptedForConversation,
     incrementConsulterRound,
     resetConsulter,
-    setChatInput
+    setChatInput,
+    currentCheckpointId
   } = useAppStore()
 
   const consulter = getCurrentConsulter()
 
   const [adviceInput, setAdviceInput] = useState('')
+
+  // Debug: Log consulter state
+  console.log('Consulter component - Current checkpoint ID:', currentCheckpointId)
+  console.log('Consulter component - Current consulter state:', consulter)
+  console.log('Consulter component - Conversations:', consulter.conversations)
 
   const handleAskForAdvice = async () => {
     if (!adviceInput.trim()) return
@@ -32,6 +38,12 @@ export function Consulter() {
     setConsulterGenerating(true)
     
     try {
+      console.log('Consulter: Starting advice request...', {
+        input: adviceInput.trim(),
+        checkpointId: getCurrentConsulter().quotedCheckpointId || '__initial__',
+        quote: consulter.quote
+      })
+      
       // Use service adapter for consulter workflow
       const { serviceAdapter } = await import('@/services')
       const result = await serviceAdapter.processConsulterWorkflow(
@@ -41,21 +53,43 @@ export function Consulter() {
         consulter.quote || undefined // quotedMessage
       )
       
+      console.log('Consulter: Received result from service:', result)
+      
+      // Ensure result.intentions is an array
+      if (!result || !Array.isArray(result.intentions)) {
+        console.error('Consulter: Invalid result format - intentions is not an array:', result)
+        setConsulterGenerating(false)
+        return
+      }
+      
       // Keep ALL existing intentions for global state management
       const existingIntentions = consulter.allIntentions ?? []
       
-      // For conversation display: current round (all) + selected from history
+      // Assign current round to new intentions
+      const newIntentionsWithRound = result.intentions.map(intention => ({
+        ...intention,
+        round: consulter.round // Set to current round
+      }))
+      
+      // For conversation display: current round (all new) + selected from history
       const selectedFromHistory = existingIntentions.filter(
         intention => intention.selected && intention.round && intention.round < consulter.round
       )
-      const conversationIntentions = [...selectedFromHistory, ...result.intentions]
+      const conversationIntentions = [...selectedFromHistory, ...newIntentionsWithRound]
       
-      // Update global intentions state with all intentions (existing + new)
-      const updatedAllIntentions = [...existingIntentions, ...result.intentions]
+      // Update global intentions state with all intentions (existing + new with correct round)
+      const updatedAllIntentions = [...existingIntentions, ...newIntentionsWithRound]
       updateAllIntentions(updatedAllIntentions)
       
       // Add conversation with filtered intention list for this round
       addConsulterConversation(adviceInput, conversationIntentions)
+      
+      console.log('Consulter: Updated state with conversation:', {
+        newIntentionsWithRound,
+        conversationIntentions,
+        allIntentions: updatedAllIntentions,
+        currentRound: consulter.round
+      })
       
       setConsulterInput(adviceInput)
       setConsulterGenerating(false)
