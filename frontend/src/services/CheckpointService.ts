@@ -45,10 +45,7 @@ export class CheckpointService {
    */
   async createInitialCheckpoint(data: CreateInitialCheckpointRequest): Promise<Checkpoint> {
     try {
-      console.log('CheckpointService.createInitialCheckpoint called with:', data)
-      
       if (apiClient.isMockMode()) {
-        console.log('Using mock mode for checkpoint creation')
         return this.mockCreateInitialCheckpoint(data)
       }
 
@@ -65,9 +62,7 @@ export class CheckpointService {
         milestoneId: data.milestoneId || null
       }
       
-      console.log('Sending to backend:', backendData)
       const response = await apiClient.post<Checkpoint>('/checkpoints', backendData)
-      console.log('Backend response:', response)
       
       // Handle direct Checkpoint response from backend (not wrapped in ApiResponse)
       if (response && typeof response === 'object' && ('_id' in response || 'id' in response)) {

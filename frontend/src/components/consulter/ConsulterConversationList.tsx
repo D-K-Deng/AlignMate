@@ -15,11 +15,7 @@ export function ConsulterConversationList({ conversations, onAcceptExpression }:
   const { getCurrentConsulter } = useAppStore()
   const consulter = getCurrentConsulter()
   
-  console.log('ConsulterConversationList - Received conversations:', conversations)
-  console.log('ConsulterConversationList - Conversations length:', conversations?.length || 0)
-  
   if (!conversations || conversations.length === 0) {
-    console.log('ConsulterConversationList - No conversations to display')
     return null
   }
 

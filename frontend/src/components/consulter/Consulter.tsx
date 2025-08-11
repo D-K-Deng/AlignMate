@@ -28,9 +28,6 @@ export function Consulter() {
   const [adviceInput, setAdviceInput] = useState('')
 
   // Debug: Log consulter state
-  console.log('Consulter component - Current checkpoint ID:', currentCheckpointId)
-  console.log('Consulter component - Current consulter state:', consulter)
-  console.log('Consulter component - Conversations:', consulter.conversations)
 
   const handleAskForAdvice = async () => {
     if (!adviceInput.trim()) return
@@ -38,12 +35,6 @@ export function Consulter() {
     setConsulterGenerating(true)
     
     try {
-      console.log('Consulter: Starting advice request...', {
-        input: adviceInput.trim(),
-        checkpointId: getCurrentConsulter().quotedCheckpointId || '__initial__',
-        quote: consulter.quote
-      })
-      
       // Use service adapter for consulter workflow
       const { serviceAdapter } = await import('@/services')
       const result = await serviceAdapter.processConsulterWorkflow(

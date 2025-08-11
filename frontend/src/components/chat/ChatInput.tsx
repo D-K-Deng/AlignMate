@@ -14,7 +14,8 @@ export function ChatInput() {
     checkpoints,
     createBranchCheckpoint,
     setConsulterQuote,
-    isSendingMessage
+    isSendingMessage,
+    setSendingMessage
   } = useAppStore()
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -30,6 +31,7 @@ export function ChatInput() {
     // Get current state and update
     const state = useAppStore.getState()
     const targetCheckpoint = state.checkpoints[checkpointId]
+    
     if (targetCheckpoint) {
       // Use the store's setState directly
       useAppStore.setState((currentState) => ({
@@ -41,6 +43,8 @@ export function ChatInput() {
           }
         }
       }))
+    } else {
+      console.error('Target checkpoint not found:', checkpointId)
     }
   }
 
@@ -61,6 +65,10 @@ export function ChatInput() {
 
     const messageContent = chatInput.trim()
     
+    // Clear input immediately for better UX
+    setChatInput('')
+    setConsulterQuote(null, null)
+    
     if (!currentCheckpointId) {
       // First message - no checkpoint exists yet
       await sendMessage(messageContent)
@@ -79,28 +87,49 @@ export function ChatInput() {
           description: messageContent.trim()
         })
         
+        console.log('Branch checkpoint created with ID:', newCheckpointId)
         
         // Send message to the new branch checkpoint with AI response
         if (newCheckpointId) {
           try {
+            // Set sending state for typing indicator
+            setSendingMessage(true)
+            
             // Use service layer to send message and get AI response for branch checkpoint
             const { serviceAdapter } = await import('@/services')
+            // First add user message to branch checkpoint
+            const userMessageId = generateId()
+            const userMessageTimestamp = new Date()
+            addMessageToCheckpoint(newCheckpointId, {
+              type: 'user',
+              content: messageContent,
+              id: userMessageId,
+              timestamp: userMessageTimestamp
+            })
+            
             const result = await serviceAdapter.sendChatMessage(
               newCheckpointId,
               messageContent.trim(),
-              (userMessage) => {
-                // Add user message to the specific branch checkpoint (not current)
-                addMessageToCheckpoint(newCheckpointId, userMessage)
-              },
+              () => {}, // Skip user message callback since we already added it above
               (aiResponse) => {
+                // Ensure AI response timestamp is after user message
+                const aiResponseWithCorrectTime = {
+                  ...aiResponse,
+                  timestamp: new Date(Math.max(
+                    new Date(aiResponse.timestamp).getTime(),
+                    userMessageTimestamp.getTime() + 1000 // Add 1 second after user message
+                  ))
+                }
+                
                 // Add AI response to the specific branch checkpoint (not current)
-                addMessageToCheckpoint(newCheckpointId, aiResponse)
+                addMessageToCheckpoint(newCheckpointId, aiResponseWithCorrectTime)
+                // Clear sending state when AI response arrives
+                setSendingMessage(false)
+                console.log('Branch AI response added successfully')
               }
             )
             
-            console.log('Branch checkpoint message sent successfully:', result)
           } catch (error) {
-            console.error('Failed to send message to branch checkpoint:', error)
             // Fallback: just add user message
             addMessage({
               type: 'user',
@@ -113,10 +142,6 @@ export function ChatInput() {
         await sendMessage(messageContent)
       }
     }
-
-    // Clear input and quote state
-    setChatInput('')
-    setConsulterQuote(null, null)
   }
 
   const handleKeyDown = (e: React.KeyboardEvent) => {

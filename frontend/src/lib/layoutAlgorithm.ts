@@ -181,12 +181,14 @@ export function calculateLayout(
     const currentActiveCheckpoint = activeCheckpoints[0] // Get the bottommost active checkpoint
     const currentPath = getCurrentPath(currentActiveCheckpoint?.id)
     
-    // Debug logging
-    console.log('Current active checkpoint:', currentActiveCheckpoint?.id)
-    console.log('Current path:', currentPath)
     
     // Calculate dynamic status for each milestone based on current path
     const calculateMilestoneStatus = (milestone: any, currentPath: string[]) => {
+      // Special handling for project-start milestone - always completed if project has started
+      if (milestone.type === 'project-start') {
+        return 'completed'
+      }
+      
       const milestoneCheckpoints = milestone.checkpoints || []
       if (milestoneCheckpoints.length === 0) return 'pending'
       

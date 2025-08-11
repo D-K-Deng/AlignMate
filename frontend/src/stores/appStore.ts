@@ -158,22 +158,30 @@ export const useAppStore = create<AppState & AppActions>()(
     },
 
     sendMessage: async (content: string) => {
-      console.log('sendMessage called with:', content)
-      
       const state = get()
       const checkpointId = state.currentCheckpointId
-      console.log('Initial state:', { checkpointId, checkpoints: Object.keys(state.checkpoints) })
       
       if (!content.trim()) {
-        console.log('Empty content, returning')
         return
       }
 
       get().setSendingMessage(true)
+      
+      // Immediately add user message to chat for better UX
+      const userMessage: Message = {
+        id: generateId(),
+        type: 'user',
+        content: content.trim(),
+        timestamp: new Date()
+      }
+      
+      // Add user message immediately if we have a valid checkpoint (not first message)
+      if (checkpointId && Object.keys(state.checkpoints).length > 0) {
+        get().addMessage(userMessage)
+      }
 
       try {
         const { serviceAdapter } = await import('@/services')
-        console.log('serviceAdapter loaded')
         
         // Check if this is the first message (no valid checkpoint exists)
         const isFirstMessage = !checkpointId || Object.keys(state.checkpoints).length === 0
@@ -199,13 +207,13 @@ export const useAppStore = create<AppState & AppActions>()(
               rootCheckpoint.id
             )
             
-            // Step 3: Create project start milestone
+            // Step 3: Create project start milestone (bind to root checkpoint as it should be)
             const projectStartMilestone: Milestone = {
               id: generateId(),
               title: 'Project Launch',
               description: 'Project officially started with clear objectives',
               status: 'completed', // Mark as completed since we've started
-              checkpoints: [rootCheckpoint.id],
+              checkpoints: [rootCheckpoint.id], // Bind to root checkpoint where project starts
               timestamp: new Date(),
               type: 'project-start' // Special type for sorting priority
             }
@@ -218,11 +226,12 @@ export const useAppStore = create<AppState & AppActions>()(
                   ...rootCheckpoint,
                   messages: [], // Root checkpoint has no messages
                   hasBranchAncestor: false,
-                  achievesMilestone: true // Mark that this checkpoint achieves the project start milestone
+                  milestoneId: projectStartMilestone.id, // Connect milestone to root checkpoint as it should be
+                  achievesMilestone: true // Mark that root checkpoint achieves the project start milestone
                 },
                 [conversationCheckpoint.id]: {
                   ...conversationCheckpoint,
-                  messages: [], // Will be filled by addMessage callbacks
+                  messages: [userMessage], // Add the user message we created earlier
                   hasBranchAncestor: false
                 }
               },
@@ -237,11 +246,10 @@ export const useAppStore = create<AppState & AppActions>()(
             await serviceAdapter.sendChatMessage(
               conversationCheckpoint.id,
               content.trim(),
-              (userMessage) => {
-                get().addMessage(userMessage)
-              },
+              () => {}, // Skip user message callback since we already added it
               (aiResponse) => {
                 get().addMessage(aiResponse)
+                get().setSendingMessage(false) // Clear sending state when AI response arrives
               }
             )
             
@@ -272,30 +280,40 @@ export const useAppStore = create<AppState & AppActions>()(
             throw error
           }
         } else {
-          // Regular message sending
+          // Regular message sending - skip user message callback since we already added it immediately
           await serviceAdapter.sendChatMessage(
             checkpointId,
             content.trim(),
-            (userMessage) => {
-              get().addMessage(userMessage)
-            },
+            () => {}, // Skip user message callback since we already added it immediately above
             (aiResponse) => {
               get().addMessage(aiResponse)
+              get().setSendingMessage(false) // Clear sending state when AI response arrives
+              
+              // Ensure current checkpoint is properly activated and milestone positions are updated
+              const currentState = get()
+              if (currentState.currentCheckpointId) {
+                const { updatedCheckpoints } = calculateActiveCheckpoints(
+                  currentState.checkpoints,
+                  currentState.currentCheckpointId
+                )
+                set({ checkpoints: updatedCheckpoints })
+                get().recalculateLayout()
+              }
             }
           )
         }
         
         // Generate milestones based on message content (for all messages)
         try {
-          console.log('🎯 Generating milestones for message:', content.trim())
+          console.log('Generating milestones for message:', content.trim())
           const milestoneResponse = await serviceAdapter.generateMilestones(content.trim())
-          console.log('🎯 Milestone generation response:', milestoneResponse)
+          console.log('Milestone generation response:', milestoneResponse)
           
           // Update milestones
           get().updateMilestonesFromGeneration(milestoneResponse.milestones)
-          console.log('🎯 Updated milestones in store, count:', milestoneResponse.milestones.length)
+          console.log('Updated milestones in store, count:', milestoneResponse.milestones.length)
         } catch (error) {
-          console.warn('🎯 Failed to generate milestones:', error)
+          console.warn('Failed to generate milestones:', error)
           // Continue without failing the entire message send
         }
         
@@ -344,6 +362,15 @@ export const useAppStore = create<AppState & AppActions>()(
         checkpoints: { ...currentState.checkpoints, [checkpointId]: checkpoint },
         currentCheckpointId: checkpointId
       }))
+      
+      // Immediately update active checkpoint states to sync with currentCheckpointId
+      const updatedState = get()
+      const { updatedCheckpoints } = calculateActiveCheckpoints(
+        updatedState.checkpoints,
+        checkpointId
+      )
+      set({ checkpoints: updatedCheckpoints })
+      
       get().saveToStorage()
     },
 
@@ -361,6 +388,14 @@ export const useAppStore = create<AppState & AppActions>()(
           checkpoints: { ...state.checkpoints, [checkpoint.id]: checkpoint },
           currentCheckpointId: checkpoint.id
         }))
+        
+        // Immediately update active checkpoint states to sync with currentCheckpointId
+        const state = get()
+        const { updatedCheckpoints } = calculateActiveCheckpoints(
+          state.checkpoints,
+          checkpoint.id
+        )
+        set({ checkpoints: updatedCheckpoints })
         
         get().recalculateLayout()
         get().saveToStorage()
@@ -478,12 +513,27 @@ export const useAppStore = create<AppState & AppActions>()(
 
     recalculateLayout: () => {
       const state = get()
+      
+      // Consistency check: ensure currentCheckpointId has corresponding isActive checkpoint
+      if (state.currentCheckpointId) {
+        const currentCheckpoint = state.checkpoints[state.currentCheckpointId]
+        if (currentCheckpoint && !currentCheckpoint.isActive) {
+          console.log('⚠️ State inconsistency detected: currentCheckpointId exists but checkpoint is not active. Auto-fixing...')
+          const { updatedCheckpoints } = calculateActiveCheckpoints(
+            state.checkpoints,
+            state.currentCheckpointId
+          )
+          set({ checkpoints: updatedCheckpoints })
+        }
+      }
+      
+      const currentState = get() // Get fresh state after potential consistency fix
       const layoutResult = calculateLayout(
-        state.checkpoints,
-        state.milestones
+        currentState.checkpoints,
+        currentState.milestones
       )
       
-      const updatedCheckpoints = updateCheckpointPositions(state.checkpoints, layoutResult)
+      const updatedCheckpoints = updateCheckpointPositions(currentState.checkpoints, layoutResult)
       
       set({ checkpoints: updatedCheckpoints })
     },
@@ -589,6 +639,14 @@ export const useAppStore = create<AppState & AppActions>()(
         },
         currentCheckpointId: checkpoint.id // Set new AI-generated checkpoint as current
       }))
+      
+      // Immediately update active checkpoint states to sync with currentCheckpointId
+      const state = get()
+      const { updatedCheckpoints } = calculateActiveCheckpoints(
+        state.checkpoints,
+        checkpoint.id
+      )
+      set({ checkpoints: updatedCheckpoints })
       
       get().recalculateLayout()
       get().saveToStorage()
@@ -856,13 +914,13 @@ export const useAppStore = create<AppState & AppActions>()(
     },
 
     createInitialCheckpoints: async (firstMessage: string, userMessage: Message, aiResponse: Message) => {
-      console.log('🚀🚀🚀 createInitialCheckpoints CALLED!')
+      console.log('createInitialCheckpoints CALLED!')
       try {
         console.log('Creating initial checkpoints...', { firstMessage, userMessage, aiResponse })
         const { serviceAdapter } = await import('@/services')
         
         // Create initial milestone first (so we have the ID for the checkpoint)
-        console.log('🎯 STARTING MILESTONE CREATION...')
+        console.log('STARTING MILESTONE CREATION...')
         
         // For now, let's create a simple frontend-only milestone
         const initialMilestone: Milestone = {
@@ -874,7 +932,7 @@ export const useAppStore = create<AppState & AppActions>()(
           timestamp: new Date()
         }
         
-        console.log('🎯 Created initial milestone:', initialMilestone)
+        console.log('Created initial milestone:', initialMilestone)
         
         // Create root checkpoint with milestone ID
         console.log('Creating root checkpoint with milestone ID...')
@@ -889,7 +947,7 @@ export const useAppStore = create<AppState & AppActions>()(
         
         // Now update milestone with checkpoint ID
         initialMilestone.checkpoints = [rootCheckpoint.id]
-        console.log('🎯 Updated milestone with checkpoint ID:', initialMilestone)
+        console.log('Updated milestone with checkpoint ID:', initialMilestone)
         
         // Migrate virtual consulter state to root checkpoint
         const state = get()
@@ -939,6 +997,14 @@ export const useAppStore = create<AppState & AppActions>()(
           },
           currentCheckpointId: conversationCheckpoint.id
         }))
+        
+        // Immediately update active checkpoint states to sync with currentCheckpointId
+        const updatedState = get()
+        const { updatedCheckpoints } = calculateActiveCheckpoints(
+          updatedState.checkpoints,
+          conversationCheckpoint.id
+        )
+        set({ checkpoints: updatedCheckpoints })
         
         get().recalculateLayout()
         get().saveToStorage()

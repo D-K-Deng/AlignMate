@@ -127,8 +127,6 @@ export class ServiceAdapter {
   ): Promise<Checkpoint> {
     try {
       serviceLogger.info('ServiceAdapter', 'createCheckpoint', `Creating initial ${type} checkpoint: ${title}`)
-      console.log('ServiceAdapter.createCheckpoint called with:', { title, description, type, parentId, milestoneId })
-      
       const checkpoint = await checkpointService.createInitialCheckpoint({
         title,
         description,
@@ -136,13 +134,10 @@ export class ServiceAdapter {
         parentId,
         milestoneId
       })
-      
-      console.log('ServiceAdapter.createCheckpoint result:', checkpoint)
       serviceLogger.info('ServiceAdapter', 'createCheckpoint', `Initial checkpoint created: ${checkpoint.id}`)
       return checkpoint
       
     } catch (error) {
-      console.error('ServiceAdapter.createCheckpoint error:', error)
       serviceLogger.error('ServiceAdapter', 'createCheckpoint', 'Failed to create initial checkpoint', error as Error)
       throw error
     }
