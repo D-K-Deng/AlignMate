@@ -1,5 +1,7 @@
 # ===== Environment & Security =====
 .env
+.env.*
+!.env.example
 .env.local
 .env.production
 .env.development
@@ -28,6 +30,11 @@ pnpm-debug.log*
 .yarn-integrity
 .node_repl_history
 *.tgz
+.vercel/
+frontend/.env
+frontend/.env.local
+frontend/.env.production
+frontend/.env.development
 
 # ===== Python Backend =====
 __pycache__/
@@ -65,6 +72,8 @@ wheels/
 .installed.cfg
 *.egg
 MANIFEST
+.mypy_cache/
+.ruff_cache/
 
 # ===== Database =====
 *.db
@@ -74,6 +83,7 @@ db.sqlite3
 *.db-journal
 *.sqlite-journal
 dump.rdb
+dump/
 
 # ===== Testing & Coverage =====
 coverage/
