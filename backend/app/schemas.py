@@ -1,0 +1,96 @@
+from pydantic import BaseModel, Field
+from datetime import datetime
+from typing import Optional, List, Any
+
+class ApiResponse(BaseModel):
+    success: bool
+    data: Optional[Any] = None
+    message: Optional[str] = None
+    error: Optional[str] = None
+
+class ChatRequest(BaseModel):
+    checkpointId: str
+    content: str
+    timestamp: datetime
+
+class Message(BaseModel):
+    id: Optional[str] = Field(default=None, alias="_id")
+    checkpointId: str
+    type: str     
+    content: str
+    timestamp: datetime
+
+    class Config:
+        allow_population_by_field_name = True
+        
+class Checkpoint(BaseModel):
+    id: Optional[str] = Field(default=None, alias="_id")
+    title: str
+    type: str 
+    description: Optional[str]
+    timestamp: datetime
+    parentId: Optional[str]
+    milestoneId: Optional[str]
+    isActive: bool = False
+    position: Optional[dict] 
+    messages: List[str] = []  
+    summary: Optional[str]
+
+    class Config:
+        allow_population_by_field_name = True
+
+class Milestone(BaseModel):
+    id: Optional[str] = Field(default=None, alias="_id")
+    title: str
+    description: Optional[str]
+    status: str              # "completed" | "in_progress" | "pending"
+    checkpoints: List[str]
+    timestamp: datetime
+
+    class Config:
+        allow_population_by_field_name = True
+        
+        
+class IntentionSuggestion(BaseModel):
+    id: str       
+    description: str       
+
+class IntentionsRequest(BaseModel):
+    question: str
+    context: Optional[str] = None
+    quotedMessage: Optional[str] = None
+    checkpointId: str
+
+class GenerateExpressionRequest(BaseModel):
+    selectedIntentions: List[str]
+    originalQuestion: str
+    context: Optional[str] = None
+    quotedMessage: Optional[str] = None
+    checkpointId: str
+
+class GenerateExpressionResponse(BaseModel):
+    expression: str
+    conversationId: str
+    
+class AggregatedMessagesResponse(BaseModel):
+    messages: List[Message]  
+    preview: Optional[Message]   
+
+class AggregatedMessagesApiResponse(BaseModel):
+    success: bool
+    data: AggregatedMessagesResponse
+    message: Optional[str] = None
+    error: Optional[str] = None
+
+class MessageInput(BaseModel):
+    type: str
+    content: str
+    
+class MessageInputBatch(BaseModel):
+    messages: List[MessageInput]
+    
+class MilestoneGenerationRequest(BaseModel):
+    msg: str
+    id: Optional[str] = None
+    branch: bool = False
+    
