@@ -3,6 +3,7 @@
 import { useRef, useEffect } from 'react'
 import { useAppStore } from '@/stores/appStore'
 import { generateId } from '@/lib/utils'
+import { Message } from '@/types'
 
 export function ChatInput() {
   const { 
@@ -80,6 +81,23 @@ export function ChatInput() {
       const isInBacktrackState = Object.values(checkpoints).some(cp => cp.parentId === targetCheckpointId)
       
       if (isInBacktrackState) {
+        // Immediately show user message and typing indicator for better UX
+        const userMessage: Message = {
+          id: generateId(),
+          type: 'user',
+          content: messageContent.trim(),
+          timestamp: new Date()
+        }
+        
+        // Add to immediate messages for instant display
+        useAppStore.setState((state) => ({
+          immediateMessages: [...state.immediateMessages, userMessage],
+          chatInput: '' // Clear input immediately
+        }))
+        
+        // Set sending state for typing indicator
+        setSendingMessage(true)
+        
         // Create new branch checkpoint and get its real backend ID
         const newCheckpointId = await createBranchCheckpoint(targetCheckpointId, {
           title: `Branch from ${checkpoints[targetCheckpointId]?.title || 'Checkpoint'}`,
@@ -92,20 +110,15 @@ export function ChatInput() {
         // Send message to the new branch checkpoint with AI response
         if (newCheckpointId) {
           try {
-            // Set sending state for typing indicator
-            setSendingMessage(true)
             
             // Use service layer to send message and get AI response for branch checkpoint
             const { serviceAdapter } = await import('@/services')
-            // First add user message to branch checkpoint
-            const userMessageId = generateId()
-            const userMessageTimestamp = new Date()
-            addMessageToCheckpoint(newCheckpointId, {
-              type: 'user',
-              content: messageContent,
-              id: userMessageId,
-              timestamp: userMessageTimestamp
-            })
+            
+            // Clear immediate messages now that checkpoint is created
+            useAppStore.setState((state) => ({ immediateMessages: [] }))
+            
+            // Add user message to branch checkpoint (reuse the message we created earlier)
+            addMessageToCheckpoint(newCheckpointId, userMessage)
             
             const result = await serviceAdapter.sendChatMessage(
               newCheckpointId,
@@ -117,7 +130,7 @@ export function ChatInput() {
                   ...aiResponse,
                   timestamp: new Date(Math.max(
                     new Date(aiResponse.timestamp).getTime(),
-                    userMessageTimestamp.getTime() + 1000 // Add 1 second after user message
+                    userMessage.timestamp.getTime() + 1000 // Add 1 second after user message
                   ))
                 }
                 
@@ -130,12 +143,16 @@ export function ChatInput() {
             )
             
           } catch (error) {
-            // Fallback: just add user message
-            addMessage({
-              type: 'user',
-              content: messageContent
-            })
+            console.error('Failed to send branch message:', error)
+            // Clear immediate messages on error and add user message to current checkpoint as fallback
+            useAppStore.setState((state) => ({ immediateMessages: [] }))
+            addMessage(userMessage)
+            setSendingMessage(false)
           }
+        } else {
+          // If checkpoint creation failed, clear immediate messages and reset state
+          useAppStore.setState((state) => ({ immediateMessages: [] }))
+          setSendingMessage(false)
         }
       } else {
         // Use service layer for normal message sending with AI response

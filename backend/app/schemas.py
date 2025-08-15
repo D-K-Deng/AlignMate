@@ -30,7 +30,7 @@ class Checkpoint(BaseModel):
     description: Optional[str]
     timestamp: datetime
     parentId: Optional[str]
-    milestoneId: Optional[str]
+    # Note: milestoneId removed - associations now managed via milestone.checkpoints array
     isActive: bool = False
     position: Optional[dict] 
     messages: List[str] = []  
@@ -93,4 +93,5 @@ class MilestoneGenerationRequest(BaseModel):
     msg: str
     id: Optional[str] = None
     branch: bool = False
+    checkpointId: Optional[str] = None
     

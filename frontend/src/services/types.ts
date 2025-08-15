@@ -63,7 +63,7 @@ export interface CreateInitialCheckpointRequest {
   description: string
   type: 'normal'
   parentId?: string
-  milestoneId?: string
+  // Note: milestoneId removed - associations now managed via milestone.checkpoints array
 }
 
 export interface CreateBranchCheckpointRequest {
@@ -77,20 +77,23 @@ export interface AddMessagesToCheckpointRequest {
 }
 
 export interface UpdateCheckpointSummaryRequest {
-  checkpointId: string
-  summary: Partial<Checkpoint['summary']>
+  parentId: string
 }
 
 // ===== Milestone Service Types =====
 export interface GetMilestonesRequest {
-  checkpointId?: string // Get milestones related to specific checkpoint
+  lineId?: string // Get milestones for specific milestone line
 }
 
 export interface GenerateMilestonesRequest {
   msg: string // Message content to generate milestones from
+  id?: string // lineId for milestone line
+  branch?: boolean // Whether this is a branch milestone generation
+  checkpointId?: string // checkpointId for auto-association with in-progress milestones
 }
 
 export interface GenerateMilestonesResponse {
+  id?: string // lineId returned by backend
   milestones: Array<{
     _id: string
     title: string
@@ -99,7 +102,9 @@ export interface GenerateMilestonesResponse {
     checkpoints?: string[]
     timestamp?: string
     type?: string
+    lineId?: string
   }>
+  currentInProgress?: any // Current in-progress milestone
 }
 
 // ===== Error Types =====

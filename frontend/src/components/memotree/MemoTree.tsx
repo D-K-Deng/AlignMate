@@ -48,13 +48,67 @@ export function MemoTree() {
     recalculateLayout()
   }, [recalculateLayout])
 
-  // Layout calculation
-  const { connections, milestonePositions, milestoneStatuses } = useMemo(() => {
-    return calculateLayout(checkpoints, milestones)
-  }, [checkpoints, milestones])
-
   const allCheckpoints = Object.values(checkpoints)
-  const allMilestones = Object.values(milestones)
+  
+  // Filter milestones to only show those belonging to current checkpoint's lineId
+  const currentCheckpointLineId = useMemo(() => {
+    if (!currentCheckpointId) return null
+    
+    // Get current checkpoint's lineId
+    const currentCheckpoint = checkpoints[currentCheckpointId]
+    if (currentCheckpoint?.lineId) {
+      return currentCheckpoint.lineId
+    }
+    
+    // If current checkpoint doesn't have lineId, traverse up to find one
+    let parentId = currentCheckpoint?.parentId
+    while (parentId) {
+      const parentCheckpoint = checkpoints[parentId]
+      if (parentCheckpoint?.lineId) {
+        return parentCheckpoint.lineId
+      }
+      parentId = parentCheckpoint?.parentId
+    }
+    
+    return null
+  }, [checkpoints, currentCheckpointId])
+  
+  // Filter milestones by current lineId and sort by timestamp
+  const filteredMilestones = useMemo(() => {
+    const allMilestones = Object.values(milestones)
+    
+    if (!currentCheckpointLineId) {
+      // No lineId found: show all milestones for backward compatibility
+      return allMilestones.sort((a, b) => {
+        // Project Launch always first
+        if (a.type === 'project-start') return -1
+        if (b.type === 'project-start') return 1
+        return new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+      })
+    }
+    
+    // Show Project Launch + milestones from current lineId
+    const relevantMilestones = allMilestones.filter(milestone => 
+      milestone.type === 'project-start' || milestone.lineId === currentCheckpointLineId
+    )
+    
+    return relevantMilestones.sort((a, b) => {
+      // Project Launch always first
+      if (a.type === 'project-start') return -1
+      if (b.type === 'project-start') return 1
+      return new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+    })
+  }, [milestones, currentCheckpointLineId])
+
+  // Layout calculation - use filtered milestones
+  const { connections, milestonePositions, milestoneStatuses } = useMemo(() => {
+    // Convert filtered milestones array back to record for calculateLayout
+    const filteredMilestonesRecord: Record<string, any> = {}
+    filteredMilestones.forEach(milestone => {
+      filteredMilestonesRecord[milestone.id] = milestone
+    })
+    return calculateLayout(checkpoints, filteredMilestonesRecord)
+  }, [checkpoints, filteredMilestones])
 
   return (
     <div className="w-full h-full bg-white border border-[#E6E6E6] rounded-[15px] shadow-[0_0_13.1px_-7px_rgba(0,0,0,0.25)] flex flex-col">
@@ -228,7 +282,7 @@ export function MemoTree() {
               return null
             })}
             {/* Milestone line and nodes */}
-            {allMilestones.length > 0 && (
+            {filteredMilestones.length > 0 && (
               <div
                 className="absolute left-[200px] top-0 w-[2px] bg-[#FFA726]"
                 style={{
@@ -242,8 +296,13 @@ export function MemoTree() {
               ></div>
             )}
             {/* Render milestones using dynamic positions and custom tooltip */}
-            {allMilestones.map((milestone, index) => {
+            {filteredMilestones.map((milestone, index) => {
               const pos = milestonePositions[milestone.id] || { x: 200, y: 0 }
+              
+              // Calculate display number: Project Launch = 1, others start from 2
+              const displayNumber = milestone.type === 'project-start' ? 1 : 
+                (filteredMilestones.filter((m, i) => i < index && m.type !== 'project-start').length + 2)
+              
               return (
                 <div
                   key={milestone.id}
@@ -266,7 +325,7 @@ export function MemoTree() {
                         : 'bg-white border-[#FFA726] text-[#FFA726]'
                     }`}
                   >
-                    {index + 1}
+                    {displayNumber}
                   </div>
                   {/* Custom tooltip for milestone details */}
                   {hoveredMilestoneId === milestone.id && (

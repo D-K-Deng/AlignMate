@@ -101,6 +101,7 @@ async def list_milestones(
 
     return ApiResponse(success=True, data={"milestones": _to_plain(all_ms)})
 
+
 @router.post("/milestones/generate", response_model=ApiResponse)
 async def generate_milestones(req: MilestoneGenerationRequest, request: Request):
 
@@ -257,7 +258,7 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
             {"lineId": new_line_id},
             {"$set": {"legend": legend_ids, "activeIndex": src_line.get("activeIndex", 0)}}
         )
-        
+
     from ..database import db as _db
     db = _db
 
@@ -311,16 +312,29 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
         line_doc, milestones = await _fetch_line_with_milestones(db, target_line_id)
         did_generate = True
 
+    # 如果是刚生成，先把 checkpointId 记到当前 in_progress 再返回
     if did_generate:
         cur_idx = next((i for i, m in enumerate(milestones) if m.get("status") == "in_progress"), None)
         cur_ms = milestones[cur_idx] if cur_idx is not None else None
+
+        cpid = getattr(req, "checkpointId", None)
+        if cpid and cur_ms:
+            cpid = str(cpid)
+            await db.milestones.update_one({"_id": cur_ms["_id"]}, {"$addToSet": {"checkpoints": cpid}})
+            cur_ms.setdefault("checkpoints", [])
+            if cpid not in cur_ms["checkpoints"]:
+                cur_ms["checkpoints"].append(cpid)
+            for i, m in enumerate(milestones):
+                if m["_id"] == cur_ms["_id"]:
+                    milestones[i] = cur_ms
+                    break
+
         return ApiResponse(success=True, data={
             "id": target_line_id,
             "milestones": _to_plain(milestones),
             "currentInProgress": _to_plain(cur_ms)
         })
 
-    # 处理当前进行中
     current_index = next((i for i, m in enumerate(milestones) if m.get("status") == "in_progress"), None)
     if current_index is None:
         pending_index = next((i for i, m in enumerate(milestones) if m.get("status") == "pending"), None)
@@ -416,6 +430,17 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
 
     cur_idx = next((i for i, m in enumerate(milestones) if m.get("status") == "in_progress"), None)
     cur_ms = milestones[cur_idx] if cur_idx is not None else None
+    cpid = getattr(req, "checkpointId", None)
+    if cpid and cur_ms:
+        cpid = str(cpid)
+        await db.milestones.update_one({"_id": cur_ms["_id"]}, {"$addToSet": {"checkpoints": cpid}})
+        cur_ms.setdefault("checkpoints", [])
+        if cpid not in cur_ms["checkpoints"]:
+            cur_ms["checkpoints"].append(cpid)
+        for i, m in enumerate(milestones):
+            if m["_id"] == cur_ms["_id"]:
+                milestones[i] = cur_ms
+                break
 
     return ApiResponse(success=True, data={
         "id": target_line_id,

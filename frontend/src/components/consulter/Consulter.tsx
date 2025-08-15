@@ -32,13 +32,30 @@ export function Consulter() {
   const handleAskForAdvice = async () => {
     if (!adviceInput.trim()) return
 
-    setConsulterGenerating(true)
+    const originalInput = adviceInput.trim() // Save original input before clearing
+    
+    // Immediately show user question and clear input
+    const checkpointId = currentCheckpointId || '__exploration__'
+    useAppStore.setState((state) => ({
+      consulterStates: {
+        ...state.consulterStates,
+        [checkpointId]: {
+          ...state.consulterStates[checkpointId],
+          immediateQuestion: originalInput,
+          isAskingForAdvice: true
+        }
+      }
+    }))
+    
+    // Clear input immediately
+    setAdviceInput('')
+    setConsulterGenerating(true) // Keep for backward compatibility
     
     try {
       // Use service adapter for consulter workflow
       const { serviceAdapter } = await import('@/services')
       const result = await serviceAdapter.processConsulterWorkflow(
-        adviceInput.trim(),
+        originalInput,
         getCurrentConsulter().quotedCheckpointId || '__initial__',
         undefined, // context
         consulter.quote || undefined // quotedMessage
@@ -72,8 +89,21 @@ export function Consulter() {
       const updatedAllIntentions = [...existingIntentions, ...newIntentionsWithRound]
       updateAllIntentions(updatedAllIntentions)
       
+      // Clear immediate question and add real conversation
+      const checkpointId = currentCheckpointId || '__exploration__'
+      useAppStore.setState((state) => ({
+        consulterStates: {
+          ...state.consulterStates,
+          [checkpointId]: {
+            ...state.consulterStates[checkpointId],
+            immediateQuestion: null,
+            isAskingForAdvice: false
+          }
+        }
+      }))
+      
       // Add conversation with filtered intention list for this round
-      addConsulterConversation(adviceInput, conversationIntentions)
+      addConsulterConversation(originalInput, conversationIntentions)
       
       console.log('Consulter: Updated state with conversation:', {
         newIntentionsWithRound,
@@ -82,16 +112,27 @@ export function Consulter() {
         currentRound: consulter.round
       })
       
-      setConsulterInput(adviceInput)
+      setConsulterInput(originalInput)
       setConsulterGenerating(false)
-      
-      // Clear input field
-      setAdviceInput('')
       
       // Increment round for next time
       incrementConsulterRound()
     } catch (error) {
       console.error('Failed to get advice:', error)
+      
+      // Clear immediate question on error
+      const checkpointId = currentCheckpointId || '__exploration__'
+      useAppStore.setState((state) => ({
+        consulterStates: {
+          ...state.consulterStates,
+          [checkpointId]: {
+            ...state.consulterStates[checkpointId],
+            immediateQuestion: null,
+            isAskingForAdvice: false
+          }
+        }
+      }))
+      
       setConsulterGenerating(false)
       // TODO: Add proper error handling UI
     }
@@ -101,15 +142,26 @@ export function Consulter() {
     const selectedSuggestions = consulter.allIntentions?.filter(s => s.selected) ?? []
     if (selectedSuggestions.length === 0) return
 
-    // Find the latest conversation that doesn't have an expression yet
+    // Find the latest conversation (allow regenerating expressions)
     const latestConversation = consulter.conversations
       .slice()
-      .reverse()
-      .find(conv => !conv.suggestedExpression)
+      .reverse()[0]
     
     if (!latestConversation) return
 
-    setConsulterGenerating(true)
+    // Use separate state for Generate
+    const checkpointId = currentCheckpointId || '__exploration__'
+    useAppStore.setState((state) => ({
+      consulterStates: {
+        ...state.consulterStates,
+        [checkpointId]: {
+          ...state.consulterStates[checkpointId],
+          isGeneratingExpression: true
+        }
+      }
+    }))
+    
+    setConsulterGenerating(true) // Keep for backward compatibility
 
     try {
       // Use service adapter for expression generation
@@ -123,9 +175,31 @@ export function Consulter() {
       )
       
       setSuggestedExpressionForConversation(latestConversation.id, expression)
+      
+      // Clear generating state
+      useAppStore.setState((state) => ({
+        consulterStates: {
+          ...state.consulterStates,
+          [checkpointId]: {
+            ...state.consulterStates[checkpointId],
+            isGeneratingExpression: false
+          }
+        }
+      }))
       setConsulterGenerating(false)
     } catch (error) {
       console.error('Failed to generate expression:', error)
+      
+      // Clear generating state on error
+      useAppStore.setState((state) => ({
+        consulterStates: {
+          ...state.consulterStates,
+          [checkpointId]: {
+            ...state.consulterStates[checkpointId],
+            isGeneratingExpression: false
+          }
+        }
+      }))
       setConsulterGenerating(false)
       // TODO: Add proper error handling UI
     }
@@ -176,10 +250,12 @@ export function Consulter() {
           onChange={setAdviceInput}
           onAskForAdvice={handleAskForAdvice}
           isGenerating={consulter.isGenerating}
+          isAskingForAdvice={consulter.isAskingForAdvice}
           generateButton={
             <ConsulterGenerateButton 
               onGenerate={handleGenerate}
               isGenerating={consulter.isGenerating}
+              isGeneratingExpression={consulter.isGeneratingExpression}
               hasSelectedIntentions={consulter.allIntentions?.some(s => s.selected) ?? false}
             />
           }

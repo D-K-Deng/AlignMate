@@ -7,6 +7,7 @@ interface ConsulterNewQuestionInputProps {
   onChange: (value: string) => void
   onAskForAdvice: () => void
   isGenerating: boolean
+  isAskingForAdvice: boolean  // Separate state for Ask for Advice
   generateButton?: React.ReactNode
 }
 
@@ -15,6 +16,7 @@ export function ConsulterNewQuestionInput({
   onChange, 
   onAskForAdvice, 
   isGenerating,
+  isAskingForAdvice,
   generateButton
 }: ConsulterNewQuestionInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -34,7 +36,7 @@ export function ConsulterNewQuestionInput({
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      if (!isGenerating && value.trim()) {
+      if (!isAskingForAdvice && value.trim()) {
         onAskForAdvice()
       }
     }
@@ -56,10 +58,10 @@ export function ConsulterNewQuestionInput({
       <div className="mt-4 flex justify-center gap-3">
         <button
           onClick={onAskForAdvice}
-          disabled={!value.trim() || isGenerating}
+          disabled={!value.trim() || isAskingForAdvice}
           className="w-[138px] h-[23px] bg-gradient-to-r from-[#29FEDE] via-[#95E8C3] to-[#B2F9F9] shadow-[0_0_11.4px_-4px_rgba(48,48,48,0.25)] rounded-[15px] text-white text-[12px] hover:opacity-90 transition-opacity disabled:opacity-50"
         >
-          Ask for Advice
+          {isAskingForAdvice ? 'Asking...' : 'Ask for Advice'}
         </button>
         {generateButton}
       </div>

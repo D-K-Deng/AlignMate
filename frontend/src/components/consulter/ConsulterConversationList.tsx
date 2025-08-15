@@ -15,14 +15,17 @@ export function ConsulterConversationList({ conversations, onAcceptExpression }:
   const { getCurrentConsulter } = useAppStore()
   const consulter = getCurrentConsulter()
   
-  if (!conversations || conversations.length === 0) {
+  const hasContent = (conversations && conversations.length > 0) || consulter.immediateQuestion
+  
+  if (!hasContent) {
     return null
   }
 
   return (
     <div className="space-y-4">
+      {/* Show regular conversations */}
       {conversations.map((conversation, index) => {
-        // 推断这个对话是第几轮（基于对话顺序）
+        // Infer which round this conversation is (based on conversation order)
         const conversationRound = index + 1
         const isLatestConversation = index === conversations.length - 1
         
@@ -43,7 +46,7 @@ export function ConsulterConversationList({ conversations, onAcceptExpression }:
                   currentRound={conversationRound}
                 />
                 
-                {/* 只在最新对话且不是第一轮时显示历史intention管理 */}
+                {/* Only show historical intention management for latest conversation and not first round */}
                 {isLatestConversation && conversationRound > 1 && (
                   <ConsulterHistoryIntentions currentRound={conversationRound} />
                 )}
@@ -63,6 +66,34 @@ export function ConsulterConversationList({ conversations, onAcceptExpression }:
           </div>
         )
       })}
+      
+      {/* Show immediate question while waiting for response */}
+      {consulter.immediateQuestion && (
+        <div className="space-y-2">
+          {/* User Question - Right aligned */}
+          <div className="flex justify-end">
+            <div className="max-w-[314px] bg-white border border-[#E5E5E5] rounded-[10px] px-[10px] py-[8px] text-[12px] break-words">
+              {consulter.immediateQuestion}
+            </div>
+          </div>
+          
+          {/* Show typing indicator while asking for advice */}
+          {consulter.isAskingForAdvice && (
+            <div className="flex justify-start">
+              <div className="max-w-full">
+                {/* Typing bubble matching user message style */}
+                <div className="max-w-[314px] bg-white border border-[#E5E5E5] rounded-[10px] px-[10px] py-[8px] text-[12px] break-words flex items-center">
+                  <div className="flex space-x-1">
+                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:-0.3s]"></div>
+                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:-0.15s]"></div>
+                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

@@ -4,7 +4,6 @@ import { useAppStore } from '@/stores/appStore'
 import { CheckpointSummaryHeader } from './CheckpointSummaryHeader'
 import { CheckpointIcon } from './CheckpointIcon'
 import { CheckpointDetails } from './CheckpointDetails'
-import { CheckpointTaskGoal } from './CheckpointTaskGoal'
 import { CheckpointEmptyState } from './CheckpointEmptyState'
 
 export function CheckpointSummary() {
@@ -26,13 +25,8 @@ export function CheckpointSummary() {
           </div>
 
           {/* Summary Details - Scrollable */}
-          <div className="flex-1 min-h-0 mb-2">
+          <div className="flex-1 min-h-0">
             <CheckpointDetails summary={summary} />
-          </div>
-
-          {/* Task Goal Section - Fixed (80px) */}
-          <div className="flex-shrink-0">
-            <CheckpointTaskGoal taskGoal={summary?.taskGoal} />
           </div>
         </div>
       ) : (

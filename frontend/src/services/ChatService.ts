@@ -31,7 +31,29 @@ export class ChatService {
       }
 
       // Backend returns wrapped format: {success: true, data: {userMessage, aiResponse}}
-      return response.data as SendMessageResponse
+      // Map _id to id for frontend compatibility
+      const { userMessage, aiResponse } = response.data
+      
+      const userTimestamp = new Date(userMessage.timestamp)
+      const aiTimestamp = new Date(aiResponse.timestamp)
+      
+      // Ensure AI response timestamp is after user message
+      const correctedAiTimestamp = aiTimestamp.getTime() > userTimestamp.getTime() 
+        ? aiTimestamp 
+        : new Date(userTimestamp.getTime() + 2000)
+      
+      return {
+        userMessage: {
+          ...userMessage,
+          id: userMessage._id,
+          timestamp: userTimestamp
+        },
+        aiResponse: {
+          ...aiResponse,
+          id: aiResponse._id,
+          timestamp: correctedAiTimestamp
+        }
+      } as SendMessageResponse
     } catch (error) {
       console.error('ChatService.sendMessage error:', error)
       throw error
@@ -116,12 +138,13 @@ export class ChatService {
       timestamp: request.timestamp || new Date()
     }
 
-    // Generate mock AI response
+    // Generate mock AI response with proper timestamp
+    const userTimestamp = new Date(userMessage.timestamp).getTime()
     const aiResponse: Message = {
       id: generateId(),
       type: 'ai',
       content: this.generateMockAIResponse(request.content),
-      timestamp: new Date(Date.now() + 1000) // 1 second after user message
+      timestamp: new Date(userTimestamp + 2000) // 2 seconds after user message for clear ordering
     }
 
     return {

@@ -51,7 +51,8 @@ class PositionManager {
  */
 export function calculateLayout(
   _checkpoints: Record<string, Checkpoint>,
-  milestones?: Record<string, any>
+  milestones?: Record<string, any>,
+  currentCheckpointId?: string
 ): LayoutResult {
   const result: LayoutResult = {
     checkpoints: {},
@@ -111,10 +112,8 @@ export function calculateLayout(
         normalChildIndex++
         connectionType = 'mainline'
         
-        // If this normal node has branch ancestry, apply collision detection
-        if (checkpoint.hasBranchAncestor) {
-          x = positionManager.findAvailableXPosition(y, x)
-        }
+        // Apply collision detection for all normal nodes
+        x = positionManager.findAvailableXPosition(y, x)
       }
 
       // Record the position as occupied
@@ -151,7 +150,22 @@ export function calculateLayout(
 
   // Layout milestones with dynamic positioning based on current path
   if (milestones) {
-    const milestoneList = Object.values(milestones).sort((a, b) => {
+    // Filter milestones to only show those belonging to the current checkpoint's lineId
+    let filteredMilestones = Object.values(milestones)
+    
+    if (currentCheckpointId) {
+      const currentCheckpoint = _checkpoints[currentCheckpointId]
+      const currentLineId = currentCheckpoint?.lineId
+      
+      if (currentLineId) {
+        // Only show milestones with the same lineId as current checkpoint
+        filteredMilestones = filteredMilestones.filter((milestone: any) => 
+          milestone.lineId === currentLineId || milestone.type === 'project-start'
+        )
+      }
+    }
+    
+    const milestoneList = filteredMilestones.sort((a, b) => {
       // Project start milestone always comes first
       if (a.type === 'project-start') return -1
       if (b.type === 'project-start') return 1

@@ -5,7 +5,7 @@ import { useAppStore } from "@/stores/appStore";
 
 interface ConsulterIntentionListProps {
   suggestions: IntentionSuggestion[];
-  currentRound?: number;  // 用于区分当前轮和历史intention
+  currentRound?: number;  // Used to distinguish current round and historical intentions
 }
 
 export function ConsulterIntentionList({
@@ -18,7 +18,7 @@ export function ConsulterIntentionList({
     return null;
   }
 
-  // 分离当前轮和历史intention
+  // Separate current round and historical intentions
   const currentRoundSuggestions = suggestions.filter(s => s.round === currentRound)
   
   // Debug logging
@@ -36,13 +36,13 @@ export function ConsulterIntentionList({
         Based on your description, I assume that you want to do:
       </div>
 
-      {/* 当前轮的intention */}
+      {/* Current round intentions */}
       {currentRoundSuggestions.length > 0 && (
         <div className="space-y-[6px] mb-4">
           {currentRoundSuggestions.map((suggestion) => (
             <div
               key={suggestion.id}
-              className="w-full min-h-[30px] bg-[#EBFFFC] border border-[#29FEDE] shadow-[0_0_11.4px_-4px_rgba(48,48,48,0.25)] rounded-[15px] flex items-center justify-between px-[10px] py-[4px] text-[12px]"
+              className="w-full min-h-[30px] bg-[#EBFFFC] rounded-[15px] flex items-center justify-between px-[10px] py-[4px] text-[12px]"
             >
               <span className="text-[#333] font-medium flex-1 mr-3">
                 {suggestion.content}

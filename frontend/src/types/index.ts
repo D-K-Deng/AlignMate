@@ -14,8 +14,9 @@ export interface Checkpoint {
   description: string
   timestamp: Date
   parentId?: string
-  milestoneId?: string
-  summary?: CheckpointSummary
+  // Note: milestoneId removed - backend now manages milestone-checkpoint associations via milestone.checkpoints
+  lineId?: string // Stores the milestone line ID that this checkpoint belongs to, obtained from milestones/generate response
+  summary?: string
   // New properties for branch system
   isActive: boolean // Whether this checkpoint is on the current mainline
   branchId?: string // Branch ID if this is a branch checkpoint, undefined for mainline
@@ -23,30 +24,22 @@ export interface Checkpoint {
   messages: Message[] // Messages associated with this checkpoint
   // Visual status properties
   hasDecisionVote?: boolean // Whether this checkpoint has decision voting (green dot)
-  achievesMilestone?: boolean // Whether this checkpoint achieves a milestone (yellow dot)
+  achievesMilestone?: boolean // Whether this checkpoint achieves a milestone (determined from milestone.checkpoints)
   isGoalUpdate?: boolean // Whether this is a goal update checkpoint (pure purple)
   // Optimization for collision detection
   hasBranchAncestor?: boolean // Whether this checkpoint or any ancestor is a branch type
 }
 
-export interface CheckpointSummary {
-  currentMilestone?: string
-  userIntent?: string
-  keyDiscussions?: string[]
-  obstacle?: string
-  expectedUserInput?: string
-  nextStepRecommendation?: string
-  taskGoal?: string
-}
 
 export interface Milestone {
   id: string
   title: string
   description: string
   status: 'completed' | 'in_progress' | 'pending'
-  checkpoints: string[]
+  checkpoints: string[] // Note: backend returns empty array, kept for type compatibility
   timestamp: Date
   type?: 'project-start' | 'normal' // Type to control sorting order
+  lineId?: string // New: backend lineId field for milestone line management
 }
 
 export interface IntentionSuggestion {
@@ -71,8 +64,11 @@ export interface ConsulterState {
   allIntentions: IntentionSuggestion[]  // Global intention state management
   quote?: string | null
   quotedCheckpointId?: string | null  // Track which checkpoint was quoted
-  isGenerating: boolean
+  isGenerating: boolean  // Keep for backward compatibility
+  isAskingForAdvice: boolean  // Separate state for Ask for Advice
+  isGeneratingExpression: boolean  // Separate state for Generate
   round: number  // Track current advice round for multi-round accumulation
+  immediateQuestion?: string | null  // For immediate display of user question
 }
 
 export interface AppState {
@@ -89,6 +85,7 @@ export interface AppState {
   // Chat state
   chatInput: string
   isSendingMessage: boolean
+  immediateMessages: Message[] // Messages to display immediately while checkpoints are being created
   
   // UI state
   isInitialized: boolean

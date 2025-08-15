@@ -5,7 +5,7 @@ import { consulterService } from './ConsulterService'
 import { checkpointService } from './CheckpointService'
 import { milestoneService } from './MilestoneService'
 import { serviceLogger } from './logger'
-import { ServiceException } from './types'
+import { ServiceException, GenerateMilestonesResponse } from './types'
 
 export class ServiceAdapter {
   /**
@@ -122,8 +122,7 @@ export class ServiceAdapter {
     title: string,
     description: string,
     type: 'normal' = 'normal',
-    parentId?: string,
-    milestoneId?: string
+    parentId?: string
   ): Promise<Checkpoint> {
     try {
       serviceLogger.info('ServiceAdapter', 'createCheckpoint', `Creating initial ${type} checkpoint: ${title}`)
@@ -131,8 +130,7 @@ export class ServiceAdapter {
         title,
         description,
         type,
-        parentId,
-        milestoneId
+        parentId
       })
       serviceLogger.info('ServiceAdapter', 'createCheckpoint', `Initial checkpoint created: ${checkpoint.id}`)
       return checkpoint
@@ -190,13 +188,32 @@ export class ServiceAdapter {
   }
 
   /**
-   * Sync milestones with backend
+   * Update parent checkpoint summary after creating new checkpoint
    */
-  async syncMilestones(): Promise<Milestone[]> {
+  async updateCheckpointSummary(parentId: string): Promise<void> {
     try {
-      serviceLogger.info('ServiceAdapter', 'syncMilestones', 'Syncing milestones with backend')
+      serviceLogger.info('ServiceAdapter', 'updateCheckpointSummary', `Updating parent checkpoint: ${parentId}`)
       
-      const milestones = await milestoneService.getMilestones()
+      // Fire and forget operation
+      await checkpointService.updateCheckpointSummary(parentId)
+      
+      serviceLogger.info('ServiceAdapter', 'updateCheckpointSummary', `Parent checkpoint update initiated: ${parentId}`)
+    } catch (error) {
+      serviceLogger.error('ServiceAdapter', 'updateCheckpointSummary', 'Failed to update parent checkpoint', error as Error)
+      // Don't throw error - this is a non-critical operation
+      console.warn('Failed to update parent checkpoint, continuing...', error)
+    }
+  }
+
+  /**
+   * Sync milestones with backend
+   * Supports optional lineId parameter to get specific milestone line data
+   */
+  async syncMilestones(lineId?: string): Promise<Milestone[]> {
+    try {
+      serviceLogger.info('ServiceAdapter', 'syncMilestones', `Syncing milestones with backend (lineId: ${lineId})`)
+      
+      const milestones = await milestoneService.getMilestones(lineId)
       
       serviceLogger.info('ServiceAdapter', 'syncMilestones', `Synced ${milestones.length} milestones`)
       return milestones
@@ -209,12 +226,18 @@ export class ServiceAdapter {
 
   /**
    * Generate new milestones based on message content
+   * Supports lineId, branch, and checkpointId parameters to match backend milestone line management logic
    */
-  async generateMilestones(messageContent: string): Promise<{ milestones: Array<{ _id: string; title: string; description: string }> }> {
+  async generateMilestones(
+    messageContent: string, 
+    lineId?: string, 
+    isBranch: boolean = false,
+    checkpointId?: string
+  ): Promise<GenerateMilestonesResponse> {
     try {
-      serviceLogger.info('ServiceAdapter', 'generateMilestones', 'Generating milestones from message content')
+      serviceLogger.info('ServiceAdapter', 'generateMilestones', `Generating milestones from message content (lineId: ${lineId}, branch: ${isBranch}, checkpointId: ${checkpointId})`)
       
-      const response = await milestoneService.generateMilestones(messageContent)
+      const response = await milestoneService.generateMilestones(messageContent, lineId, isBranch, checkpointId)
       
       serviceLogger.info('ServiceAdapter', 'generateMilestones', `Generated ${response.milestones.length} milestones`)
       
@@ -227,18 +250,19 @@ export class ServiceAdapter {
 
   /**
    * Load initial data - checkpoints and milestones
+   * Supports optional lineId parameter to load specific milestone line data
    */
-  async loadInitialData(): Promise<{
+  async loadInitialData(lineId?: string): Promise<{
     checkpoints: Checkpoint[];
     milestones: Milestone[];
   }> {
     try {
-      serviceLogger.info('ServiceAdapter', 'loadInitialData', 'Loading initial data from services')
+      serviceLogger.info('ServiceAdapter', 'loadInitialData', `Loading initial data from services (lineId: ${lineId})`)
       
       // Load in parallel
       const [checkpoints, milestones] = await Promise.all([
         checkpointService.getCheckpoints(),
-        milestoneService.getMilestones()
+        milestoneService.getMilestones(lineId)
       ])
       
       serviceLogger.info('ServiceAdapter', 'loadInitialData', `Loaded ${checkpoints.length} checkpoints and ${milestones.length} milestones`)

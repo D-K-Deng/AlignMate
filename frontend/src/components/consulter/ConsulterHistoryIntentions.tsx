@@ -13,15 +13,15 @@ export function ConsulterHistoryIntentions({ currentRound }: ConsulterHistoryInt
   const consulter = getCurrentConsulter()
   const [showAllHistory, setShowAllHistory] = useState(false)
 
-  // 获取历史轮次的intention（不包括当前轮）
+  // Get historical round intentions (excluding current round)
   const historyIntentions = consulter.allIntentions.filter(
     intention => intention.round && intention.round < currentRound
   )
 
-  // 已选择的历史intention
+  // Selected historical intentions
   const selectedHistory = historyIntentions.filter(intention => intention.selected)
   
-  // 未选择的历史intention
+  // Unselected historical intentions
   const unselectedHistory = historyIntentions.filter(intention => !intention.selected)
 
   if (selectedHistory.length === 0 && !showAllHistory) {
@@ -30,11 +30,11 @@ export function ConsulterHistoryIntentions({ currentRound }: ConsulterHistoryInt
 
   return (
     <div className="mt-4 space-y-3">
-      {/* 已选择的历史intention */}
+      {/* Selected historical intentions */}
       {selectedHistory.length > 0 && (
         <div>
           <div className="text-[#9F9F9F] text-[10px] font-normal mb-2">
-            已选择的历史意图
+            Selected Historical Intentions
           </div>
           <div className="space-y-[6px]">
             {selectedHistory.map((intention) => (
@@ -57,7 +57,7 @@ export function ConsulterHistoryIntentions({ currentRound }: ConsulterHistoryInt
         </div>
       )}
 
-      {/* 展开/收起按钮 */}
+      {/* Expand/collapse button */}
       {unselectedHistory.length > 0 && (
         <button
           onClick={() => setShowAllHistory(!showAllHistory)}
@@ -67,7 +67,7 @@ export function ConsulterHistoryIntentions({ currentRound }: ConsulterHistoryInt
         </button>
       )}
 
-      {/* 未选择的历史intention */}
+      {/* Unselected historical intentions */}
       {showAllHistory && unselectedHistory.length > 0 && (
         <div>
           <div className="text-[#9F9F9F] text-[10px] font-normal mb-2">

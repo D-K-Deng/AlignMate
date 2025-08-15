@@ -58,8 +58,7 @@ export class CheckpointService {
         isActive: false,
         messages: [],
         // Ensure optional fields are explicitly set
-        parentId: data.parentId || null,
-        milestoneId: data.milestoneId || null
+        parentId: data.parentId || null
       }
       
       const response = await apiClient.post<Checkpoint>('/checkpoints', backendData)
@@ -169,7 +168,6 @@ export class CheckpointService {
       description: data.message,
       timestamp: new Date().toISOString(),
       parentId,
-      milestoneId: null,
       position: { x: 0, y: 0 },
       summary: null,
       type: 'branch' as const
@@ -266,29 +264,25 @@ export class CheckpointService {
   }
 
   /**
-   * Update checkpoint summary
+   * Update parent checkpoint summary and title after creating new checkpoint
    */
-  async updateCheckpointSummary(checkpointId: string, summary: Partial<Checkpoint['summary']>): Promise<Checkpoint> {
+  async updateCheckpointSummary(parentId: string): Promise<void> {
     const request: UpdateCheckpointSummaryRequest = {
-      checkpointId,
-      summary
+      parentId
     }
 
     try {
       if (apiClient.isMockMode()) {
-        return this.mockUpdateCheckpointSummary(request)
+        await this.mockUpdateCheckpointSummary(request)
+        return
       }
 
-      const response = await apiClient.put<Checkpoint>(`/checkpoints/${checkpointId}/summary`, request)
+      // Fire and forget - don't handle response
+      await apiClient.post(`/checkpoints/summary`, request)
       
-      if (!response.success) {
-        throw new ServiceException('UPDATE_SUMMARY_FAILED', response.message || 'Failed to update checkpoint summary')
-      }
-
-      return response.data
     } catch (error) {
       console.error('CheckpointService.updateCheckpointSummary error:', error)
-      throw error
+      // Don't throw - this is non-critical
     }
   }
 
@@ -315,7 +309,6 @@ export class CheckpointService {
       description: data.description,
       timestamp: new Date(),
       parentId: data.parentId,
-      milestoneId: data.milestoneId,
       isActive: false,
       position: { x: 0, y: 0 }, // Will be calculated by layout algorithm
       messages: []
@@ -336,7 +329,6 @@ export class CheckpointService {
       description: `Branch created based on message: "${data.message}"`, // Mock AI-generated description
       timestamp: new Date(),
       parentId: data.parentId,
-      milestoneId: undefined, // Will be determined by AI based on context
       isActive: false,
       position: { x: 0, y: 0 }, // Will be calculated by layout algorithm
       messages: []
@@ -394,24 +386,12 @@ export class CheckpointService {
     return []
   }
 
-  private async mockUpdateCheckpointSummary(request: UpdateCheckpointSummaryRequest): Promise<Checkpoint> {
+  private async mockUpdateCheckpointSummary(request: UpdateCheckpointSummaryRequest): Promise<void> {
     // Simulate API delay
     await new Promise(resolve => setTimeout(resolve, 500))
 
-    // Mock updated checkpoint - in real implementation, this would return the updated checkpoint from backend
-    const mockCheckpoint: Checkpoint = {
-      id: request.checkpointId,
-      title: 'Mock Checkpoint',
-      type: 'normal',
-      description: 'Mock description',
-      timestamp: new Date(),
-      isActive: false,
-      position: { x: 0, y: 0 },
-      messages: [],
-      summary: request.summary
-    }
-
-    return mockCheckpoint
+    // Mock: just log the parentId that would be updated
+    console.log(`Mock: Updating summary for parent checkpoint ${request.parentId}`)
   }
 
   private async mockDeleteCheckpoint(checkpointId: string): Promise<void> {

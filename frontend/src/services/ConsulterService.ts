@@ -1,6 +1,6 @@
 import { IntentionSuggestion } from '@/types'
 import { generateId } from '@/lib/utils'
-import { getIntentionsForRound, sampleExpression } from '@/lib/sampleData'
+// import { sampleExpression } from '@/lib/sampleData' // Not needed for current implementation
 import { apiClient } from './apiClient'
 import { 
   GetIntentionSuggestionsRequest, 
@@ -202,10 +202,13 @@ export class ConsulterService {
     // Simulate API delay
     await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 1500))
 
-    // Use existing sample data logic for consistent mock behavior
-    const { getIntentionsForRound } = await import('@/lib/sampleData')
-    const mockRound = Math.floor(Math.random() * 3) + 1 // Random round 1-3
-    const baseIntentions = getIntentionsForRound(mockRound)
+    // Generate mock intentions based on sample data
+    const baseIntentions: IntentionSuggestion[] = [
+      { id: 'intent1', content: 'Set up unit testing framework', selected: false, round: 1 },
+      { id: 'intent2', content: 'Implement integration tests', selected: false, round: 1 },
+      { id: 'intent3', content: 'Design performance benchmarks', selected: false, round: 1 },
+      { id: 'intent4', content: 'Create documentation standards', selected: false, round: 1 }
+    ]
 
     console.log('ConsulterService.mockGetIntentionSuggestions - Base intentions from sample data:', baseIntentions)
 
@@ -223,9 +226,9 @@ export class ConsulterService {
     // Simulate API delay
     await new Promise(resolve => setTimeout(resolve, 1500 + Math.random() * 2000))
 
-    // Use sample expression data
-    const { sampleExpression } = await import('@/lib/sampleData')
-    const expression = sampleExpression.replace('{userInput}', request.originalQuestion)
+    // Generate mock expression based on user input and selected intentions
+    const intentionsText = request.selectedIntentions.join(', ')
+    const expression = `Based on your question "${request.originalQuestion}" and selected intentions (${intentionsText}), here's my refined understanding: [AI-generated response would go here]`
 
     return {
       expression,
