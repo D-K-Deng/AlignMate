@@ -19,7 +19,7 @@ export interface LayoutResult {
 const CHECKPOINT_SPACING_Y = 80 // Vertical spacing between checkpoints
 const BRANCH_OFFSET_X = -80 // Horizontal offset for branch checkpoints
 const MAINLINE_X = 0 // X position for mainline checkpoints
-
+const MILESTONE_X = 120 // X position for milestones
 // Position occupancy management for collision detection
 class PositionManager {
   private occupiedPositions = new Set<string>()
@@ -247,11 +247,11 @@ export function calculateLayout(
         
         if (achievingCheckpoints.length > 0) {
           const yPos = achievingCheckpoints[0].position.y
-          result.milestonePositions[milestone.id] = { x: 200, y: yPos }
+          result.milestonePositions[milestone.id] = { x: MILESTONE_X, y: yPos }
           followPosition = yPos + spacing // Update follow position for subsequent milestones
           hasActiveMovement = true
         } else {
-          result.milestonePositions[milestone.id] = { x: 200, y: followPosition }
+          result.milestonePositions[milestone.id] = { x: MILESTONE_X, y: followPosition }
           followPosition += spacing
         }
       } else if (dynamicStatus === 'in_progress') {
@@ -264,16 +264,16 @@ export function calculateLayout(
         
         if (currentCheckpointInMilestone) {
           const yPos = currentCheckpointInMilestone.position.y
-          result.milestonePositions[milestone.id] = { x: 200, y: yPos }
+          result.milestonePositions[milestone.id] = { x: MILESTONE_X, y: yPos }
           followPosition = yPos + spacing // Update follow position for subsequent milestones
           hasActiveMovement = true
         } else {
-          result.milestonePositions[milestone.id] = { x: 200, y: followPosition }
+          result.milestonePositions[milestone.id] = { x: MILESTONE_X, y: followPosition }
           followPosition += spacing
         }
       } else {
         // Pending milestone: follow the last active milestone or stack
-        result.milestonePositions[milestone.id] = { x: 200, y: followPosition }
+        result.milestonePositions[milestone.id] = { x: MILESTONE_X, y: followPosition }
         followPosition += spacing
       }
     })

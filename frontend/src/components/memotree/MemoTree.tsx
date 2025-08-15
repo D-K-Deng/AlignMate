@@ -284,7 +284,7 @@ export function MemoTree() {
             {/* Milestone line and nodes */}
             {filteredMilestones.length > 0 && (
               <div
-                className="absolute left-[200px] top-0 w-[2px] bg-[#FFA726]"
+                className="absolute left-[120px] top-0 w-[2px] bg-[#FFA726]"
                 style={{
                   height: `${(() => {
                     // Find the maximum Y position among all milestones

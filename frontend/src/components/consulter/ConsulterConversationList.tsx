@@ -15,7 +15,9 @@ export function ConsulterConversationList({ conversations, onAcceptExpression }:
   const { getCurrentConsulter } = useAppStore()
   const consulter = getCurrentConsulter()
   
-  const hasContent = (conversations && conversations.length > 0) || consulter.immediateQuestion
+  // Ensure conversations is always an array
+  const validConversations = conversations || []
+  const hasContent = validConversations.length > 0 || consulter.immediateQuestion
   
   if (!hasContent) {
     return null
@@ -24,10 +26,10 @@ export function ConsulterConversationList({ conversations, onAcceptExpression }:
   return (
     <div className="space-y-4">
       {/* Show regular conversations */}
-      {conversations.map((conversation, index) => {
+      {validConversations.map((conversation, index) => {
         // Infer which round this conversation is (based on conversation order)
         const conversationRound = index + 1
-        const isLatestConversation = index === conversations.length - 1
+        const isLatestConversation = index === validConversations.length - 1
         
         return (
           <div key={conversation.id} className="space-y-2">

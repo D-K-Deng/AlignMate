@@ -1,8 +1,10 @@
 import requests
 import json
-from fastapi import APIRouter, HTTPException
-from typing import List
-from ..schemas import ApiResponse, Checkpoint, Message, MessageInputBatch
+from bson import ObjectId
+from fastapi import APIRouter, HTTPException, Response, Query
+from typing import List, Optional
+from ..database import db as _db
+from ..schemas import ApiResponse, Checkpoint, Message, MessageInputBatch, CheckpointSummaryRequest
 from ..crud import (
     get_checkpoints,
     create_checkpoint,
@@ -20,9 +22,42 @@ MODEL_ID = "gpt-5-mini"
 
 router = APIRouter()
 
-@router.get("/checkpoints", response_model=List[Checkpoint])
-async def list_checkpoints():
-    return await get_checkpoints()
+@router.get(
+    "/checkpoints",
+    response_model=List[Checkpoint],
+    summary="获取 Checkpoints（可选按 id 精确获取）",
+    description="带 `id` 查询参数时仅返回该条（单元素数组）；未提供时返回全部。"
+)
+async def list_checkpoints(
+    id: Optional[str] = Query(
+        None,
+        description="可选：checkpoint 的 _id",
+        example="689d98083723544bcccfe825"
+    )
+):
+    cp_id = id
+    if not cp_id:
+        return await get_checkpoints()
+
+    db = _db
+    try:
+        filt = {"_id": ObjectId(cp_id)}
+    except Exception:
+        filt = {"_id": cp_id}
+
+    doc = await db.checkpoints.find_one(filt)
+    if not doc:
+        try:
+            alt = {"_id": cp_id} if isinstance(filt["_id"], ObjectId) else {"_id": ObjectId(cp_id)}
+            doc = await db.checkpoints.find_one(alt)
+        except Exception:
+            doc = None
+
+    if not doc:
+        return []
+
+    doc["_id"] = str(doc["_id"])
+    return [doc]
 
 @router.post("/checkpoints", response_model=Checkpoint)
 async def add_checkpoint(cp: Checkpoint):
@@ -152,3 +187,96 @@ async def generate_checkpoint_dot(msg: Message):
             "needDot": "yes",
             "summary": content
         })
+
+@router.post("/checkpoints/summary", status_code=204)
+async def summarize_checkpoint(req: CheckpointSummaryRequest):
+    """
+    输入: { "checkpointId": "<id>" }
+    行为:
+      1) 读取该 checkpoint 下所有 messages
+      2) 调用模型生成 JSON: {"summary":"<=10字", "intention":"较详细意图"}
+      3) 回写 checkpoints: title=summary, summary=intention
+    成功: 204 No Content（不返回任何内容）
+    """
+
+    checkpoint_id = req.checkpointId
+    try:
+        msgs = await get_messages(checkpoint_id)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"获取消息失败: {e}")
+
+    if not msgs:
+
+        raise HTTPException(status_code=400, detail="该 checkpoint 暂无消息，无法生成摘要。")
+
+    simplified = []
+    for m in msgs:
+        role = "user" if (m.get("type") == "user") else "assistant"
+        content = (m.get("content") or "").strip()
+        if content:
+            simplified.append({"role": role, "content": content})
+
+    system_prompt = (
+        "你是一个对话总结助手。请严格返回 JSON："
+        '{"summary":"不超过10个汉字的高度概括","intention":"较详细、准确的中文意图描述"}'
+        "。不要输出除 JSON 外的任何文字或代码块。"
+    )
+    user_prompt = (
+        "以下是同一主题下的全部对话，请基于整体语义生成总结与意图：\n"
+        f"{json.dumps(simplified, ensure_ascii=False)}"
+    )
+
+    payload = {
+        "model": MODEL_ID,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user",   "content": user_prompt},
+        ],
+    }
+    headers = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
+
+    try:
+        resp = requests.post(API_URL, headers=headers, json=payload, timeout=30)
+        resp.raise_for_status()
+        content = (resp.json()["choices"][0]["message"]["content"] or "").strip()
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"AI 请求失败: {e}")
+
+    if content.startswith("```"):
+        lines = [ln for ln in content.splitlines() if not ln.strip().startswith("```")]
+        content = "\n".join(lines).strip()
+
+    try:
+        parsed = json.loads(content)
+    except json.JSONDecodeError:
+        import re
+        m = re.search(r'(\{.*\})', content, re.S)
+        if not m:
+            raise HTTPException(status_code=500, detail=f"AI 返回非 JSON：{content[:200]}")
+        parsed = json.loads(m.group(1))
+
+    summary  = (parsed.get("summary") or "").strip()
+    intention = (parsed.get("intention") or "").strip()
+    if len(summary) > 10:
+        summary = summary[:10]
+    if not summary:
+        summary = "（无）"
+    if not intention:
+        intention = "（无）"
+
+    db = _db
+    try:
+        filt = {"_id": ObjectId(checkpoint_id)}
+    except Exception:
+        filt = {"_id": checkpoint_id}
+
+    res = await db.checkpoints.update_one(filt, {"$set": {"title": summary, "summary": intention}})
+    if res.matched_count == 0:
+        try:
+            alt = {"_id": checkpoint_id} if isinstance(filt["_id"], ObjectId) else {"_id": ObjectId(checkpoint_id)}
+            await db.checkpoints.update_one(alt, {"$set": {"title": summary, "summary": intention}})
+        except Exception:
+            pass
+    return Response(status_code=204)
+
+    

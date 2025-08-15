@@ -57,6 +57,8 @@ interface AppActions {
   
   // Data synchronization
   syncAllData: (lineId?: string) => Promise<void>
+  syncCheckpointContent: () => Promise<void>
+  syncMilestonesWithPreservation: () => Promise<void>
   
   // Initial checkpoint creation
   createInitialCheckpoints: (firstMessage: string, userMessage: Message, aiResponse: Message) => Promise<{ rootId: string; conversationId: string }>
@@ -561,9 +563,11 @@ export const useAppStore = create<AppState & AppActions>()(
     },
 
     setCurrentCheckpoint: async (checkpointId) => {
-      // Skip sync when no backend is available (temporary solution)
-      // TODO: Re-enable when backend is ready
-      // await get().syncAllData()
+      // Fine-grained sync: only update content, preserve frontend state
+      await Promise.all([
+        get().syncCheckpointContent(),
+        get().syncMilestonesWithPreservation()
+      ])
       
       set((state) => {
         const { updatedCheckpoints } = calculateActiveCheckpoints(
@@ -847,7 +851,7 @@ export const useAppStore = create<AppState & AppActions>()(
           [checkpointId]: {
             ...currentConsulter,
             allIntentions: intentionsWithRound,
-            conversations: currentConsulter.conversations.map(conv => ({
+            conversations: (currentConsulter.conversations || []).map(conv => ({
               ...conv,
               aiIntentions: conv.aiIntentions.map(intention => {
                 const globalIntention = intentionsWithRound.find(gi => gi.id === intention.id)
@@ -1034,6 +1038,64 @@ export const useAppStore = create<AppState & AppActions>()(
       } catch (error) {
         console.error('Failed to sync data:', error)
         // Silent failure to not disrupt user experience
+      }
+    },
+
+    syncCheckpointContent: async () => {
+      try {
+        const { serviceAdapter } = await import('@/services')
+        const backendCheckpoints = await serviceAdapter.loadInitialData().then(data => data.checkpoints)
+        
+        const state = get()
+        const updatedCheckpoints: Record<string, Checkpoint> = {}
+        
+        // Merge backend data with frontend state
+        Object.keys(state.checkpoints).forEach(id => {
+          const frontendCheckpoint = state.checkpoints[id]
+          const backendCheckpoint = backendCheckpoints.find(cp => cp.id === id)
+          
+          updatedCheckpoints[id] = {
+            ...frontendCheckpoint, // Keep frontend state (isActive, messages, position, etc.)
+            // Only update content fields from backend
+            title: backendCheckpoint?.title || frontendCheckpoint.title,
+            summary: backendCheckpoint?.summary || frontendCheckpoint.summary,
+            description: backendCheckpoint?.description || frontendCheckpoint.description
+          }
+        })
+        
+        set({ checkpoints: updatedCheckpoints })
+        console.log('✅ Checkpoint content synced successfully')
+        
+      } catch (error) {
+        console.error('Failed to sync checkpoint content:', error)
+      }
+    },
+
+    syncMilestonesWithPreservation: async () => {
+      try {
+        const { serviceAdapter } = await import('@/services')
+        const backendMilestones = await serviceAdapter.syncMilestones() // Get all milestones
+        
+        const state = get()
+        const milestonesRecord: Record<string, Milestone> = {}
+        
+        // Preserve frontend-created milestones (like Project Launch)
+        Object.values(state.milestones).forEach(milestone => {
+          if (milestone.type === 'project-start' || milestone.id.startsWith('frontend-')) {
+            milestonesRecord[milestone.id] = milestone // Keep frontend milestone
+          }
+        })
+        
+        // Add/update backend milestones
+        backendMilestones.forEach(milestone => {
+          milestonesRecord[milestone.id] = milestone
+        })
+        
+        set({ milestones: milestonesRecord })
+        console.log('✅ Milestones synced with preservation')
+        
+      } catch (error) {
+        console.error('Failed to sync milestones:', error)
       }
     },
 

@@ -14,7 +14,7 @@ export function ChatPanel() {
       
       {/* Messages area - Use absolute positioning for reliable height */}
       <div className="flex-1 relative">
-        <div className="absolute inset-0 overflow-y-auto px-4 py-2">
+        <div className="absolute inset-0 overflow-y-auto px-4 pt-4 pb-2">
           <div className="space-y-4">
             <ChatMessages />
           </div>

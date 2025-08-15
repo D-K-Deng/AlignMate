@@ -77,7 +77,7 @@ export interface AddMessagesToCheckpointRequest {
 }
 
 export interface UpdateCheckpointSummaryRequest {
-  parentId: string
+  checkpointId: string
 }
 
 // ===== Milestone Service Types =====

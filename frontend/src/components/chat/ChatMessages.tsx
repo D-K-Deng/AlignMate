@@ -48,10 +48,6 @@ export function ChatMessages() {
 
   return (
     <>
-      {/* Development debug information */}
-      <div className="text-xs text-gray-400 mb-2">
-        Debug: Checkpoint {currentCheckpointId} | Messages: {messages.length}
-      </div>
       
       {messages.map((message) => (
         <MessageBubble
@@ -65,14 +61,6 @@ export function ChatMessages() {
       {isSendingMessage && (
         <TypingIndicator className="mt-4" />
       )}
-      
-      {/* Fallback when no messages are available */}
-      {messages.length === 0 && !isSendingMessage && (
-        <div className="text-gray-500 text-center">
-          <p>Select a checkpoint to view conversation content</p>
-        </div>
-      )}
-      
     </>
   )
 }

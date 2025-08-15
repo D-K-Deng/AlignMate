@@ -94,4 +94,6 @@ class MilestoneGenerationRequest(BaseModel):
     id: Optional[str] = None
     branch: bool = False
     checkpointId: Optional[str] = None
-    
+
+class CheckpointSummaryRequest(BaseModel):
+    checkpointId: str

@@ -25,7 +25,12 @@ export class CheckpointService {
       
       // Handle direct array response from backend (not wrapped in ApiResponse)
       if (Array.isArray(response)) {
-        return response as Checkpoint[]
+        // Map _id to id field for frontend compatibility
+        return response.map((rawCheckpoint: any) => ({
+          ...rawCheckpoint,
+          id: rawCheckpoint._id || rawCheckpoint.id,
+          _id: undefined // Remove _id field
+        }))
       }
       
       // Handle wrapped ApiResponse format
@@ -268,7 +273,7 @@ export class CheckpointService {
    */
   async updateCheckpointSummary(parentId: string): Promise<void> {
     const request: UpdateCheckpointSummaryRequest = {
-      parentId
+      checkpointId:parentId
     }
 
     try {
@@ -391,7 +396,7 @@ export class CheckpointService {
     await new Promise(resolve => setTimeout(resolve, 500))
 
     // Mock: just log the parentId that would be updated
-    console.log(`Mock: Updating summary for parent checkpoint ${request.parentId}`)
+    console.log(`Mock: Updating summary for parent checkpoint ${request.checkpointId}`)
   }
 
   private async mockDeleteCheckpoint(checkpointId: string): Promise<void> {
