@@ -19,8 +19,12 @@ source .venv/bin/activate
 # 2. Install dependencies
 pip install --upgrade pip
 pip install fastapi uvicorn motor pydantic pydantic-settings requests
-# If you have a `requirements.txt`, you can also use:
-# pip install -r requirements.txt
+pip install -r requirements.txt
 
+# 3. Run development server
+# Install mongodb-community @7.0
+# Download MongoDB Compass
+# Ensure MongoDB is running
 # Run development server  
 python -m uvicorn app.main:app --reload
+```
