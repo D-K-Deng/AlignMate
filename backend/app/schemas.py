@@ -8,7 +8,8 @@ class ApiResponse(BaseModel):
     message: Optional[str] = None
     error: Optional[str] = None
 
-class ChatRequest(BaseModel):
+class ChatByLineRequest(BaseModel):
+    lineId: str
     checkpointId: str
     content: str
     timestamp: datetime
@@ -94,6 +95,7 @@ class MilestoneGenerationRequest(BaseModel):
     id: Optional[str] = None
     branch: bool = False
     checkpointId: Optional[str] = None
-
+    
 class CheckpointSummaryRequest(BaseModel):
     checkpointId: str
+    
