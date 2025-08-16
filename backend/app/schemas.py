@@ -16,13 +16,14 @@ class ChatByLineRequest(BaseModel):
 
 class Message(BaseModel):
     id: Optional[str] = Field(default=None, alias="_id")
+    lineId: str
     checkpointId: str
     type: str     
     content: str
     timestamp: datetime
 
     class Config:
-        allow_population_by_field_name = True
+        validate_by_name = True
         
 class Checkpoint(BaseModel):
     id: Optional[str] = Field(default=None, alias="_id")
@@ -38,7 +39,7 @@ class Checkpoint(BaseModel):
     summary: Optional[str]
 
     class Config:
-        allow_population_by_field_name = True
+        validate_by_name = True
 
 class Milestone(BaseModel):
     id: Optional[str] = Field(default=None, alias="_id")
@@ -49,7 +50,7 @@ class Milestone(BaseModel):
     timestamp: datetime
 
     class Config:
-        allow_population_by_field_name = True
+        validate_by_name = True
         
         
 class IntentionSuggestion(BaseModel):

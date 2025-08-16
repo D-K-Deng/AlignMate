@@ -123,6 +123,45 @@ async def generate_checkpoint_dot(msg: Message):
         return simplified[-MAX_ITEMS:]
 
     history = _simplify_history(history_raw)
+    
+    milestones_ctx = {"done_prefix": [], "current": None, "after_current": []}
+    try:
+        db = _db
+        line_doc = await db.milestone_lines.find_one({"lineID": msg.lineId})
+        if line_doc:
+            legend = line_doc.get("legend", []) or []
+            ids= []
+            for v in legend:
+                try:
+                    ids.append(str(ObjectId(v)))
+                except Exception:
+                    ids.append(v)
+            
+            items_by_id = {
+                str(doc["_id"]): doc
+                async for doc in db.milestones.find({"_id": {"$in": ids}})
+            }
+            ordered = [items_by_id[str(_id)] for _id in ids if str(_id) in items_by_id]
+            
+            cur_idx = next((i for i, m in enumerate(ordered) if m.get("status") == "in_progress"), None)
+            if cur_idx is None and isinstance(line_doc.get("activeIndex"), int):
+                ai = line_doc["activeIndex"]
+                if 0 <= ai < len(ordered):
+                    cur_idx = ai
+            def _brief(ms):
+                return {"title": ms.get("title", ""), "description": ms.get("description", "")}
+
+            if cur_idx is not None:
+                milestones_ctx["done_prefix"] = [_brief(m) for m in ordered[:cur_idx]]
+                if cur_idx < len(ordered):
+                    milestones_ctx["current"] = _brief(ordered[cur_idx])
+                    milestones_ctx["after_current"] = [_brief(m) for m in ordered[cur_idx + 1:]]
+            else:
+                milestones_ctx["after_current"] = [_brief(m) for m in ordered]
+    except Exception:
+        pass
+            
+            
 
     system_prompt = (
         "你是一个严格且审慎的对话“打点”判定器。默认不打点，只有在明确触发或综合评分达到阈值时才打点。\n"
@@ -158,6 +197,9 @@ async def generate_checkpoint_dot(msg: Message):
         f"{msg.json()}\n\n"
         "【历史对话（仅含 type 与 content）】\n"
         f"{json.dumps(history, ensure_ascii=False)}\n\n"
+        "【里程碑上下文（已完成前缀/当前进行中/后续待进行，按顺序）】\n"
+        f"{json.dumps(milestones_ctx, ensure_ascii=False)}\n\n"
+        "特别说明：如果从当前信息可以判断“当前进行中的里程碑(in_progress)已完成”，也需要打点（输出≤10字摘要）。\n"
         "输出必须仅为：no（不打点）或 ≤10个中文字符的摘要（需要打点）。"
     )
 
