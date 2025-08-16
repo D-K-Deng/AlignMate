@@ -80,7 +80,7 @@ async def add_messages_to_checkpoint(
             "checkpointId": checkpoint_id,
             "type": m.type,
             "content": m.content,
-            "timestamp": datetime.utcnow(),
+            "timestamp": datetime.now(datetime.timezone.utc),
         }
         res = await db.messages.insert_one(doc)
         doc["_id"] = str(res.inserted_id)
@@ -94,7 +94,7 @@ async def create_milestone(data: Dict[str, Any]) -> Dict[str, Any]:
         "description": data.get("description", ""),
         "status": data.get("status", "pending"),
         "checkpoints": data.get("checkpoints", []),
-        "timestamp": datetime.utcnow(),
+        "timestamp": datetime.now(datetime.timezone.utc),
     }
     res = await db.milestones.insert_one(doc)
     doc["_id"] = str(res.inserted_id)
