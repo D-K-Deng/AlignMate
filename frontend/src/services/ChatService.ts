@@ -12,9 +12,10 @@ export class ChatService {
   /**
    * Send a message and get AI response
    */
-  async sendMessage(checkpointId: string, content: string): Promise<SendMessageResponse> {
+  async sendMessage(checkpointId: string, lineId: string, content: string): Promise<SendMessageResponse> {
     const request: SendMessageRequest = {
       checkpointId,
+      lineId,
       content,
       timestamp: new Date()
     }
@@ -104,7 +105,7 @@ export class ChatService {
 
       // TODO: Implement real streaming when backend supports it
       // For now, fall back to regular sendMessage
-      const response = await this.sendMessage(checkpointId, content)
+      const response = await this.sendMessage(checkpointId, '1', content) // Use default lineId for streaming
       
       // Simulate streaming by chunking the response
       const aiResponse = response.aiResponse.content

@@ -1,6 +1,6 @@
 import requests, json
 from fastapi import APIRouter, HTTPException
-from datetime import datetime
+from datetime import datetime, timezone
 from ..schemas import (
     ApiResponse,
     IntentionSuggestion,
@@ -78,12 +78,12 @@ async def generate_expression(req: GenerateExpressionRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Generate API error: {e}")
 
-    conv_id = f"consulter-{datetime.now(datetime.timezone.utc).timestamp()}"
+    conv_id = f"consulter-{datetime.now(timezone.utc).timestamp()}"
     ai_msg = Message(
         checkpointId=req.checkpointId,
         type="ai",
         content=expression,
-        timestamp=datetime.now(datetime.timezone.utc),
+        timestamp=datetime.now(timezone.utc),
     )
     await create_message(ai_msg)
 

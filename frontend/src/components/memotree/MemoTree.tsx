@@ -13,8 +13,6 @@ export function MemoTree() {
     recalculateLayout
   } = useAppStore()
 
-  const [hoveredMilestoneId, setHoveredMilestoneId] = useState<string | null>(null)
-
   // Pan state
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const dragging = useRef(false)
@@ -312,8 +310,6 @@ export function MemoTree() {
                     top: `${pos.y}px`,
                     transform: 'translate(-50%, -50%)'
                   }}
-                  onMouseEnter={() => setHoveredMilestoneId(milestone.id)}
-                  onMouseLeave={() => setHoveredMilestoneId(null)}
                 >
                   {/* Milestone Node */}
                   <div
@@ -327,13 +323,11 @@ export function MemoTree() {
                   >
                     {displayNumber}
                   </div>
-                  {/* Custom tooltip for milestone details */}
-                  {hoveredMilestoneId === milestone.id && (
-                    <div className="absolute left-full ml-2 top-1/2 -translate-y-1/2 bg-white border border-gray-300 rounded px-2 py-1 shadow text-xs z-50 whitespace-nowrap">
-                      <div className="font-bold text-[#4B4B4B]">{milestone.title}</div>
-                      <div className="text-[#666]">{milestone.description}</div>
-                    </div>
-                  )}
+                  {/* Milestone details always visible */}
+                  <div className="absolute left-full ml-2 top-1/2 -translate-y-1/2 bg-white border border-gray-300 rounded px-2 py-1 shadow text-xs z-50 whitespace-nowrap">
+                    <div className="font-bold text-[#4B4B4B]">{milestone.title}</div>
+                    <div className="text-[#666]">{milestone.description}</div>
+                  </div>
                 </div>
               )
             })}

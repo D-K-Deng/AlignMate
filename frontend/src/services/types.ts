@@ -11,6 +11,7 @@ export interface ApiResponse<T> {
 
 // ===== Chat Service Types =====
 export interface SendMessageRequest {
+  lineId: string
   checkpointId: string
   content: string
   timestamp?: Date
@@ -60,7 +61,7 @@ export interface CreateCheckpointFromMessageResponse {
 
 export interface CreateInitialCheckpointRequest {
   title: string
-  description: string
+  description?: string
   type: 'normal'
   parentId?: string
   // Note: milestoneId removed - associations now managed via milestone.checkpoints array

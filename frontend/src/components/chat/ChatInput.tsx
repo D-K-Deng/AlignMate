@@ -120,8 +120,10 @@ export function ChatInput() {
             // Add user message to branch checkpoint (reuse the message we created earlier)
             addMessageToCheckpoint(newCheckpointId, userMessage)
             
+            const parentLineId = checkpoints[targetCheckpointId]?.lineId || '1'
             const result = await serviceAdapter.sendChatMessage(
               newCheckpointId,
+              parentLineId, // Use parent checkpoint lineId for branch message
               messageContent.trim(),
               () => {}, // Skip user message callback since we already added it above
               (aiResponse) => {

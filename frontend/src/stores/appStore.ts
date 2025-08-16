@@ -60,9 +60,6 @@ interface AppActions {
   syncCheckpointContent: () => Promise<void>
   syncMilestonesWithPreservation: () => Promise<void>
   
-  // Initial checkpoint creation
-  createInitialCheckpoints: (firstMessage: string, userMessage: Message, aiResponse: Message) => Promise<{ rootId: string; conversationId: string }>
-  
   // Persistence
   saveToStorage: () => Promise<void>
   loadFromStorage: () => Promise<void>
@@ -201,16 +198,16 @@ export const useAppStore = create<AppState & AppActions>()(
       try {
             // Step 1: Create root checkpoint
             const rootCheckpoint = await serviceAdapter.createCheckpoint(
-              'Starting Point',
-              'Initial state of the MemoTree for recording initial thoughts and consultations',
+              'Project Starting Point',
+              undefined, // no description
               'normal',
               undefined // no parent
             )
             
             // Step 2: Create conversation checkpoint with root as parent
             const conversationCheckpoint = await serviceAdapter.createCheckpoint(
-              'First Conversation',
-              content.trim(),
+              'New Checkpoint',
+              undefined, // no description
               'normal',
               rootCheckpoint.id
             )
@@ -270,6 +267,7 @@ export const useAppStore = create<AppState & AppActions>()(
             // Step 5: Send message using the real conversation checkpoint ID
             await serviceAdapter.sendChatMessage(
               conversationCheckpoint.id,
+              rootCheckpoint.lineId || '1', // Use root checkpoint lineId as sender
               content.trim(),
               () => {}, // Skip user message callback since we already added it
               (aiResponse) => {
@@ -357,8 +355,10 @@ export const useAppStore = create<AppState & AppActions>()(
       }
       
       // Step 4: Send message to final target checkpoint (add messages directly to final destination)
+      const senderLineId = get().checkpoints[checkpointId]?.lineId || '1'
       await serviceAdapter.sendChatMessage(
         targetCheckpointId,
+        senderLineId, // Use sender checkpoint lineId
         content,
         (userMessage) => {
           // Add user message directly to final target checkpoint and clear immediate messages
@@ -1096,112 +1096,6 @@ export const useAppStore = create<AppState & AppActions>()(
         
       } catch (error) {
         console.error('Failed to sync milestones:', error)
-      }
-    },
-
-    createInitialCheckpoints: async (firstMessage: string, userMessage: Message, aiResponse: Message) => {
-      console.log('createInitialCheckpoints CALLED!')
-      try {
-        console.log('Creating initial checkpoints...', { firstMessage, userMessage, aiResponse })
-        const { serviceAdapter } = await import('@/services')
-        
-        // Create initial milestone first (so we have the ID for the checkpoint)
-        console.log('STARTING MILESTONE CREATION...')
-        
-        // For now, let's create a simple frontend-only milestone
-        const initialMilestone: Milestone = {
-          id: generateId(),
-          title: 'Project Launch',
-          description: 'Project officially started with clear objectives',
-          status: 'pending',
-          checkpoints: [], // Will add checkpoint id after checkpoint creation
-          timestamp: new Date()
-        }
-        
-        console.log('Created initial milestone:', initialMilestone)
-        
-        // Create root checkpoint with milestone ID
-        console.log('Creating root checkpoint with milestone ID...')
-        const rootCheckpoint = await serviceAdapter.createCheckpoint(
-          'Starting Point',
-          'Initial state of the MemoTree for recording initial thoughts and consultations',
-          'normal',
-          undefined // no parent
-        )
-        console.log('Root checkpoint created:', rootCheckpoint)
-        
-        // Now update milestone with checkpoint ID
-        initialMilestone.checkpoints = [rootCheckpoint.id]
-        console.log('Updated milestone with checkpoint ID:', initialMilestone)
-        
-        // Migrate virtual consulter state to root checkpoint
-        const state = get()
-        const virtualConsulterState = state.consulterStates['__initial__']
-        if (virtualConsulterState) {
-          const newConsulterStates = { ...state.consulterStates }
-          newConsulterStates[rootCheckpoint.id] = virtualConsulterState
-          delete newConsulterStates['__initial__']
-          
-          set((currentState) => ({
-            consulterStates: newConsulterStates
-          }))
-        }
-        
-        // Always create a basic conversation checkpoint for the first message
-        // Skip AI analysis for now to ensure it works
-        console.log('Creating conversation checkpoint...')
-        const conversationCheckpoint = await serviceAdapter.createCheckpoint(
-          'First Conversation',
-          firstMessage,
-          'normal',
-          rootCheckpoint.id
-        )
-        console.log('Conversation checkpoint created:', conversationCheckpoint)
-        
-        // Messages are already provided as parameters
-        
-        // Add checkpoints and initial milestone to store
-        set((currentState) => ({
-          checkpoints: {
-            ...currentState.checkpoints,
-            [rootCheckpoint.id]: {
-              ...rootCheckpoint,
-              messages: [], // Root checkpoint has no messages
-              hasBranchAncestor: false, // Root checkpoint has no branch ancestry
-              achievesMilestone: true // Mark that this checkpoint achieves the initial milestone
-            },
-            [conversationCheckpoint.id]: {
-              ...conversationCheckpoint,
-              messages: [userMessage, aiResponse],
-              hasBranchAncestor: false // Normal checkpoint from root has no branch ancestry
-            }
-          },
-          milestones: {
-            ...currentState.milestones,
-            [initialMilestone.id]: initialMilestone
-          },
-          currentCheckpointId: conversationCheckpoint.id
-        }))
-        
-        // Immediately update active checkpoint states to sync with currentCheckpointId
-        const updatedState = get()
-        const { updatedCheckpoints } = calculateActiveCheckpoints(
-          updatedState.checkpoints,
-          conversationCheckpoint.id
-        )
-        set({ checkpoints: updatedCheckpoints })
-        
-        get().recalculateLayout()
-        get().saveToStorage()
-        
-        return {
-          rootId: rootCheckpoint.id,
-          conversationId: conversationCheckpoint.id
-        }
-        
-      } catch (error) {
-        console.error('Failed to create initial checkpoints:', error)
-        throw error
       }
     },
 

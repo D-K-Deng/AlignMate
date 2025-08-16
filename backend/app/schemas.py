@@ -16,7 +16,6 @@ class ChatByLineRequest(BaseModel):
 
 class Message(BaseModel):
     id: Optional[str] = Field(default=None, alias="_id")
-    lineId: str
     checkpointId: str
     type: str     
     content: str

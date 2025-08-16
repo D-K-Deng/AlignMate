@@ -13,7 +13,8 @@ export class ServiceAdapter {
    * This integrates with the existing appStore logic
    */
   async sendChatMessage(
-    checkpointId: string, 
+    checkpointId: string,
+    lineId: string,
     content: string,
     onUserMessage?: (message: Message) => void,
     onAiResponse?: (message: Message) => void
@@ -21,7 +22,7 @@ export class ServiceAdapter {
     try {
       serviceLogger.info('ServiceAdapter', 'sendChatMessage', `Sending message to checkpoint ${checkpointId}`)
       
-      const response = await chatService.sendMessage(checkpointId, content)
+      const response = await chatService.sendMessage(checkpointId, lineId, content)
       
       // Notify callbacks (frontend will handle storing in UI state)
       onUserMessage?.(response.userMessage)
@@ -120,18 +121,19 @@ export class ServiceAdapter {
    */
   async createCheckpoint(
     title: string,
-    description: string,
+    description?: string,
     type: 'normal' = 'normal',
     parentId?: string
   ): Promise<Checkpoint> {
     try {
       serviceLogger.info('ServiceAdapter', 'createCheckpoint', `Creating initial ${type} checkpoint: ${title}`)
-      const checkpoint = await checkpointService.createInitialCheckpoint({
+      const checkpointData = {
         title,
-        description,
+        description: description || "", // Always provide description, use empty string if not provided
         type,
         parentId
-      })
+      }
+      const checkpoint = await checkpointService.createInitialCheckpoint(checkpointData)
       serviceLogger.info('ServiceAdapter', 'createCheckpoint', `Initial checkpoint created: ${checkpoint.id}`)
       return checkpoint
       

@@ -1,7 +1,7 @@
 import requests
 import json
 from fastapi import APIRouter, HTTPException, Response
-from datetime import datetime
+from datetime import datetime, timezone
 from ..schemas import ChatByLineRequest, ApiResponse, Message
 from ..crud import create_message, get_messages
 from app.config import settings
@@ -102,7 +102,7 @@ async def send_msg(req: ChatByLineRequest):
         checkpointId=req.checkpointId,
         type="ai",
         content=ai_content,
-        timestamp=datetime.now(datetime.timezone.utc)
+        timestamp=datetime.now(timezone.utc)
     )
     saved_ai = await create_message(ai_msg)
 

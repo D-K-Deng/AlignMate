@@ -62,6 +62,7 @@ export class CheckpointService {
         summary: null,
         isActive: false,
         messages: [],
+        description: data.description || "", // Ensure description field is always provided
         // Ensure optional fields are explicitly set
         parentId: data.parentId || null
       }
@@ -147,13 +148,12 @@ export class CheckpointService {
         return { checkpoint: null }
       }
 
-      // AI says yes, create a checkpoint with AI-generated title and description
-      // For now, use the message as description and let AI improve it later
+      // AI says yes, create a checkpoint with AI-generated title
       const checkpoint = await this.createInitialCheckpoint({
-        title: `Checkpoint: ${message.substring(0, 50)}...`, // Temporary title
-        description: message,
+        title: `New Checkpoint`, // Temporary title
         type: 'normal',
         parentId: currentCheckpointId
+        // No description - let it be empty
       })
 
       return { checkpoint }
@@ -170,7 +170,7 @@ export class CheckpointService {
     // Map frontend data to backend expected format
     const requestData = {
       title: `Branch Checkpoint`,  // Or could use data.message as title
-      description: data.message,
+      description: "", // Empty description as required by backend
       timestamp: new Date().toISOString(),
       parentId,
       position: { x: 0, y: 0 },
@@ -311,7 +311,7 @@ export class CheckpointService {
       id: generateId(),
       title: data.title,
       type: data.type,
-      description: data.description,
+      description: data.description || "",
       timestamp: new Date(),
       parentId: data.parentId,
       isActive: false,
@@ -329,7 +329,7 @@ export class CheckpointService {
     // Mock AI generation of title/description based on message
     const checkpoint: Checkpoint = {
       id: generateId(),
-      title: `Branch: ${data.message.substring(0, 20)}...`, // Mock AI-generated title
+      title: `Branch Checkpoint`, // Mock AI-generated title
       type: 'branch',
       description: `Branch created based on message: "${data.message}"`, // Mock AI-generated description
       timestamp: new Date(),

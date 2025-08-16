@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useAppStore } from '@/stores/appStore'
 import { ConsulterHeader } from './ConsulterHeader'
 import { ConsulterConversationList } from './ConsulterConversationList'
@@ -26,6 +26,33 @@ export function Consulter() {
   const consulter = getCurrentConsulter()
 
   const [adviceInput, setAdviceInput] = useState('')
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  // Auto-scroll to bottom when conversations change
+  const scrollToBottom = () => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+    }
+  }
+
+  // Scroll to bottom when user asks a question (start of asking for advice)
+  useEffect(() => {
+    if (consulter.isAskingForAdvice) {
+      scrollToBottom()
+    }
+  }, [consulter.isAskingForAdvice])
+
+  // Scroll to bottom when expression generation completes (but not when getting intentions)
+  useEffect(() => {
+    // When isGeneratingExpression changes from true to false, scroll to bottom
+    if (!consulter.isGeneratingExpression) {
+      // Check if we have conversations with suggested expressions
+      const hasNewExpression = consulter.conversations.some(conv => conv.suggestedExpression)
+      if (hasNewExpression) {
+        scrollToBottom()
+      }
+    }
+  }, [consulter.isGeneratingExpression])
 
   // Debug: Log consulter state
 
@@ -228,7 +255,7 @@ export function Consulter() {
       {/* Scrollable Middle Content */}
       <div className="flex-1 px-[27px] pb-[23px] pt-[10px] flex flex-col min-h-0 overflow-hidden">
         <div className="flex-1 min-h-0 overflow-hidden">
-          <div className="h-full overflow-y-auto space-y-4">
+          <div ref={scrollRef} className="h-full overflow-y-auto space-y-4">
             {/* Conversation history display */}
             <ConsulterConversationList 
               conversations={consulter.conversations} 

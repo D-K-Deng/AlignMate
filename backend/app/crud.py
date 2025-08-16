@@ -2,7 +2,7 @@ from .database import db
 from .schemas import Message,Checkpoint, Milestone, MessageInput
 from bson import ObjectId
 from typing import List, Dict, Any
-from datetime import datetime
+from datetime import datetime, timezone
 
 async def create_message(msg: Message) -> dict:
     doc = msg.dict(by_alias=True, exclude={"id"})
@@ -80,7 +80,7 @@ async def add_messages_to_checkpoint(
             "checkpointId": checkpoint_id,
             "type": m.type,
             "content": m.content,
-            "timestamp": datetime.now(datetime.timezone.utc),
+            "timestamp": datetime.now(timezone.utc),
         }
         res = await db.messages.insert_one(doc)
         doc["_id"] = str(res.inserted_id)
@@ -94,7 +94,7 @@ async def create_milestone(data: Dict[str, Any]) -> Dict[str, Any]:
         "description": data.get("description", ""),
         "status": data.get("status", "pending"),
         "checkpoints": data.get("checkpoints", []),
-        "timestamp": datetime.now(datetime.timezone.utc),
+        "timestamp": datetime.now(timezone.utc),
     }
     res = await db.milestones.insert_one(doc)
     doc["_id"] = str(res.inserted_id)

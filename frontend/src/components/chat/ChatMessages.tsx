@@ -1,10 +1,15 @@
 'use client'
 
+import { useEffect, RefObject } from 'react'
 import { useAppStore } from '@/stores/appStore'
 import { MessageBubble } from './MessageBubble'
 import { TypingIndicator } from './TypingIndicator'
 
-export function ChatMessages() {
+interface ChatMessagesProps {
+  scrollRef: RefObject<HTMLDivElement>
+}
+
+export function ChatMessages({ scrollRef }: ChatMessagesProps) {
   const currentCheckpointId = useAppStore((state) => state.currentCheckpointId)
   const isSendingMessage = useAppStore((state) => state.isSendingMessage)
   const getAggregatedMessages = useAppStore((state) => state.getAggregatedMessages)
@@ -34,6 +39,34 @@ export function ChatMessages() {
   const messages = uniqueMessages.sort((a, b) => 
     new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
   )
+
+  // Auto-scroll to bottom when messages change
+  const scrollToBottom = () => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+    }
+  }
+
+  // Check if we should scroll (only when the latest message is from user)
+  const shouldScrollToBottom = () => {
+    if (messages.length === 0) return false
+    const lastMessage = messages[messages.length - 1]
+    return lastMessage.type === 'user'
+  }
+
+  // Scroll to bottom only when user sends a message (not when AI replies)
+  useEffect(() => {
+    if (shouldScrollToBottom()) {
+      scrollToBottom()
+    }
+  }, [messages.length])
+
+  // Also scroll when typing indicator appears (user just sent a message)
+  useEffect(() => {
+    if (isSendingMessage) {
+      scrollToBottom()
+    }
+  }, [isSendingMessage])
 
   // Find the last message with isDashed flag (for Quote functionality in backtrack state)  
   const lastDashedMessageId = messages.length > 0 && messages[messages.length - 1].isDashed

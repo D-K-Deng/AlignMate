@@ -11,7 +11,7 @@ export interface Checkpoint {
   id: string
   title: string
   type: 'normal' | 'branch'
-  description: string
+  description?: string
   timestamp: Date
   parentId?: string
   // Note: milestoneId removed - backend now manages milestone-checkpoint associations via milestone.checkpoints
