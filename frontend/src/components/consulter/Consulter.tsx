@@ -47,7 +47,7 @@ export function Consulter() {
     // When isGeneratingExpression changes from true to false, scroll to bottom
     if (!consulter.isGeneratingExpression) {
       // Check if we have conversations with suggested expressions
-      const hasNewExpression = consulter.conversations.some(conv => conv.suggestedExpression)
+      const hasNewExpression = consulter.conversations?.some(conv => conv.suggestedExpression) ?? false
       if (hasNewExpression) {
         scrollToBottom()
       }
@@ -171,7 +171,7 @@ export function Consulter() {
 
     // Find the latest conversation (allow regenerating expressions)
     const latestConversation = consulter.conversations
-      .slice()
+      ?.slice()
       .reverse()[0]
     
     if (!latestConversation) return
