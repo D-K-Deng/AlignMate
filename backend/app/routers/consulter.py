@@ -25,7 +25,15 @@ async def get_intentions(req: IntentionsRequest):
     payload = {
         "model": MODEL_ID,
         "messages": [
-            {"role": "system", "content": "你是一个意图识别助手，请从用户问题中提取 3~5 个可选意图，用 JSON 数组形式返回，每个元素含 id 和 description。注意必须是json。"},
+            {"role": "system", "content": 
+"""你是一个意图识别引擎。请从用户问题中抽取 3~5 个互不重复、覆盖面尽量不同的可选意图。严格遵守以下要求：
+1) 只输出 JSON 数组；不得输出任何解释、前后缀、代码块标记或额外字段。
+2) 数组中每个元素仅包含两个字段：
+   - "id": 以 "I1","I2","I3"… 递增的字符串；
+   - "description": 用中文简洁描述该意图（不超过20个字，动宾短语，如“学习路线规划”“代码示例生成”）。
+3) 保持与用户问题的语境一致；若信息不足，也要给出合理的泛化意图。
+4) 输出必须是合法 JSON（UTF-8，无转义的多余引号/反斜杠），不能是 Markdown。
+注意必须是json。"""},
             {"role": "user",   "content": req.question},
         ],
     }
@@ -57,11 +65,19 @@ async def get_intentions(req: IntentionsRequest):
 
 @router.post("/consulter/generate", response_model=ApiResponse)
 async def generate_expression(req: GenerateExpressionRequest):
-    system_msg = (
-        "你是表达生成助手，"
-        f"根据意图 {req.selectedIntentions} 和原始问题 “{req.originalQuestion}”，"
-        "给出一句完整的建议表达。"
-    )
+    system_msg = f"""你是表达生成助手，
+根据意图 {req.selectedIntentions} 和原始问题 “{req.originalQuestion}”，
+给出一句完整的建议表达。
+你是“表达改写器”。把“原始问题”和“选中意图”合并，生成一条可以直接发送给AI助理的指令式表达。
+务必遵守：
+1) 角色与口吻：从“用户”视角对助理发出请求，使用请求式/命令式（如“请…/帮我…/生成…/给出…”），
+   不要与用户寒暄，不要说“我建议/当然可以/作为你的助手”，不要反问或闲聊。
+2) 任务聚焦：覆盖选中意图的要点；若意图有多个，合并成一条清晰的请求，按先后逻辑组织。
+3) 信息完整：保留原问题中的关键信息（实体、约束、上下文、输入输出要求、技术栈、边界条件）。
+   信息缺失时，可引导性补充占位符（如“<开始日期>”）或给出合理默认，但不要多问用户问题。
+4) 语言与长度：与原问题同语言；中文时控制在1~2句、30~120字；尽量具体，避免空泛。
+5) 输出格式：只输出最终表达本身，不要加引号、前后缀、标题、项目符号或额外解释。只输出一条。
+"""
     payload = {
         "model": MODEL_ID,
         "messages": [

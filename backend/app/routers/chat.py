@@ -81,7 +81,7 @@ async def send_msg(req: ChatByLineRequest):
     headers = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
 
     try:
-        resp = requests.post(API_URL, headers=headers, json=payload, timeout=60)
+        resp = requests.post(API_URL, headers=headers, json=payload, timeout=600)
         resp.raise_for_status()
     except requests.RequestException as e:
         raise HTTPException(status_code=502, detail=f"AI request failed: {e}")
