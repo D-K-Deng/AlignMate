@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useEffect } from 'react'
+import { useRef, useEffect, useState } from 'react'
 
 interface ConsulterNewQuestionInputProps {
   value: string
@@ -20,6 +20,7 @@ export function ConsulterNewQuestionInput({
   generateButton
 }: ConsulterNewQuestionInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const [isComposing, setIsComposing] = useState(false)
 
   // Auto-resize textarea based on content
   useEffect(() => {
@@ -34,12 +35,20 @@ export function ConsulterNewQuestionInput({
   }, [value])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !isComposing) {
       e.preventDefault()
       if (!isAskingForAdvice && value.trim()) {
         onAskForAdvice()
       }
     }
+  }
+
+  const handleCompositionStart = () => {
+    setIsComposing(true)
+  }
+
+  const handleCompositionEnd = () => {
+    setIsComposing(false)
   }
 
   return (
@@ -50,6 +59,8 @@ export function ConsulterNewQuestionInput({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
+          onCompositionStart={handleCompositionStart}
+          onCompositionEnd={handleCompositionEnd}
           placeholder="Ask anything"
           className="w-full min-h-[16px] text-[12px] text-[#333] placeholder:text-[#9F9F9F] placeholder:italic bg-transparent border-none outline-none resize-none overflow-y-auto"
           rows={1}
