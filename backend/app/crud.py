@@ -1,7 +1,7 @@
 from .database import db
 from .schemas import Message,Checkpoint, Milestone, MessageInput
 from bson import ObjectId
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Sequence, Optional
 from datetime import datetime, timezone
 
 async def create_message(msg: Message) -> dict:
@@ -16,6 +16,54 @@ async def get_messages(checkpoint_id: str) -> List[dict]:
     for d in docs:
         d["_id"] = str(d["_id"])
     return docs
+
+
+async def get_messages_by_checkpoint_id(
+    checkpoint_id: str,
+    *,
+    asc: bool = True,
+    limit: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """
+    按 checkpointId 拉取消息，默认按时间升序（timestamp → _id）返回。
+    不依赖外部函数；适配你当前 messages 表结构：{ checkpointId: <str>, type, content, timestamp, ... }
+    """
+    sort_dir = 1 if asc else -1
+    cursor = (
+        db.messages
+        .find({"checkpointId": str(checkpoint_id)})
+        .sort([("timestamp", sort_dir), ("_id", sort_dir)])
+    )
+    if limit:
+        cursor = cursor.limit(int(limit))
+
+    docs = [doc async for doc in cursor]
+    for d in docs:
+        # 统一成字符串，便于直接序列化
+        if "_id" in d:
+            d["_id"] = str(d["_id"])
+    return docs
+
+
+async def get_messages_by_checkpoint_ids_in_order(
+    checkpoint_ids: Sequence[str],
+    *,
+    asc: bool = True,
+    per_cp_limit: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """
+    依照传入 checkpoint_ids 的顺序依次取消息，并拼接为一段历史。
+    用于“按 legend 的 milestone -> checkpoints 顺序”构造上下文。
+    """
+    all_msgs: List[Dict[str, Any]] = []
+    for cp_id in checkpoint_ids:
+        msgs = await get_messages_by_checkpoint_id(
+            checkpoint_id=str(cp_id),
+            asc=asc,
+            limit=per_cp_limit,
+        )
+        all_msgs.extend(msgs)
+    return all_msgs
 
 async def get_checkpoints() -> List[dict]:
     docs = await db.checkpoints.find().to_list(1000)

@@ -134,7 +134,7 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
             raise HTTPException(status_code=502, detail=f"AI response missing choices: {body}")
         message = choices[0].get("message") or {}
         content = (message.get("content") or "").strip()
-        print("\n[milestones.generate][AI raw]:\n" + content[:2000] + "\n", flush=True)
+        # print("\n[milestones.generate][AI raw]:\n" + content[:2000] + "\n", flush=True)
 
         if content.startswith("```"):
             lines = [ln for ln in content.splitlines() if not ln.strip().startswith("```")]

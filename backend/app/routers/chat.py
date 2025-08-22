@@ -3,14 +3,14 @@ import json
 from fastapi import APIRouter, HTTPException, Response
 from datetime import datetime, timezone
 from ..schemas import ChatByLineRequest, ApiResponse, Message
-from ..crud import create_message, get_messages
+from ..crud import create_message, get_messages, get_messages_by_checkpoint_id
 from app.config import settings
 from ..database import db as _db
 from pydantic import BaseModel
 from bson import ObjectId
 API_URL = settings.api_url
 API_KEY = settings.api_key
-MODEL_ID = "gpt-5-mini"
+MODEL_ID = "gpt-5"
 
 router = APIRouter()
 
@@ -27,7 +27,6 @@ async def send_msg(req: ChatByLineRequest):
     返回: { userMessage, aiResponse }
     """
     db = _db
-
     line = await db.milestone_lines.find_one({"lineId": req.lineId})
     if not line:
         raise HTTPException(status_code=404, detail=f"lineId '{req.lineId}' 不存在")
@@ -50,13 +49,15 @@ async def send_msg(req: ChatByLineRequest):
 
     if not checkpoint_sequence:
         checkpoint_sequence = []
+    
 
     history = []
     for cp_id in checkpoint_sequence:
         try:
-            msgs = await get_messages(cp_id)
+            msgs = await get_messages_by_checkpoint_id(cp_id)
         except Exception:
             msgs = []
+
 
         msgs = sorted(msgs, key=lambda m: m.get("timestamp") or "")
         for m in msgs:
@@ -64,7 +65,7 @@ async def send_msg(req: ChatByLineRequest):
             content = (m.get("content") or "").strip()
             if content:
                 history.append({"role": role, "content": content})
-
+    
     user_msg = Message(
         checkpointId=req.checkpointId,
         type="user",
