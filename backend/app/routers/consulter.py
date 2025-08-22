@@ -15,7 +15,7 @@ from app.config import settings
 
 API_URL = settings.api_url
 API_KEY = settings.api_key
-MODEL_ID = "gpt-5-nano"
+MODEL_ID = "gpt-5-mini"
 
 router = APIRouter()
 
