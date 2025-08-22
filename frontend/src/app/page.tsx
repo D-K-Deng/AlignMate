@@ -25,7 +25,7 @@ export default function Home() {
   }
 
   return (
-    <main className="h-screen bg-gray-100 p-2 grid grid-cols-[1fr_320px_420px] gap-2 relative">
+    <main className="h-screen bg-gray-100 p-2 grid grid-cols-[5fr_3fr_4fr] gap-2 relative">
       {/* Left panel: Chat interface with scrollable messages */}
       <div className="h-full">
         <ChatPanel />
@@ -51,7 +51,7 @@ export default function Home() {
         {/* Backup toggle button */}
         <button
           onClick={() => setShowBackup(!showBackup)}
-          className="absolute top-2 right-2 z-10 p-2 bg-white rounded-lg shadow-md hover:shadow-lg transition-shadow border border-gray-200"
+          className="absolute top-1.5 right-2 z-10 p-1 bg-white rounded-lg shadow-md hover:shadow-lg transition-shadow border border-gray-200"
           title="Data Backup & Restore"
         >
           <svg className="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">

@@ -16,7 +16,8 @@ export function MessageBubble({ message, isLastUserMessage = false }: MessageBub
   const isUser = message.type === 'user'
   
   const bubbleClasses = cn(
-    "max-w-[514px] min-h-[40px] rounded-[10px] flex items-center px-3 py-2 bg-white shadow-[0_0_11.4px_-4px_rgba(48,48,48,0.25)] w-fit",
+    "min-h-[40px] rounded-[10px] flex items-center px-3 py-2 bg-white shadow-[0_0_11.4px_-4px_rgba(48,48,48,0.25)] w-fit",
+    "max-w-[calc(100%-85px)]", // limit max width: 100% - avatar(30px) - gap(85px)
     {
       // Highlighted AI message
       "border border-[#D4FFA6] shadow-[0_1px_32.4px_-10px_rgba(188,255,141,0.89),0_0_11.4px_-4px_rgba(48,48,48,0.25)]": !isUser && message.isHighlighted,
