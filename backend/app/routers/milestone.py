@@ -207,35 +207,35 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
                 oid = existing["_id"]
 
         if not oid:
+            # 允许先走你已有的 create_milestone
             if reuse:
                 doc = await create_milestone({"title": title, "description": desc})
                 if doc and "_id" in doc:
                     oid = _to_oid(doc["_id"])
-            if not oid:
-                ins = await db.milestones.insert_one({
-                    "title": title,
-                    "description": desc,
-                    "status": status,
-                    "checkpoints": [],
-                    "lineId": line_id
-                })
-                oid = ins.inserted_id
-
-        await db.milestones.update_one(
-            {"_id": _to_oid(oid)},
-            {"$set": {
+        update_doc = {
+            "$set": {
                 "status": status,
-                "checkpoints": [],
                 "lineId": line_id,
                 "title": title,
-                "description": desc
-            }},
-            upsert=True
-        )
-        fresh = await db.milestones.find_one({"_id": _to_oid(oid)})
+                "description": desc,
+            },
+            "$setOnInsert": {  
+                "checkpoints": []
+            }
+        }
+
+        if oid:
+            await db.milestones.update_one({"_id": _to_oid(oid)}, update_doc, upsert=True)
+            key = {"_id": _to_oid(oid)}
+        else:
+            key = {"title": title, "lineId": line_id}
+            await db.milestones.update_one(key, update_doc, upsert=True)
+
+        fresh = await db.milestones.find_one(key)
         if not fresh:
             raise HTTPException(status_code=500, detail="Failed to fetch milestone after insert/update.")
         return fresh
+
 
     async def _clone_line(source_line_id: str, new_line_id: str, parent_line_id: Optional[str]):
         await _ensure_line_doc(db, new_line_id, parent_line_id=parent_line_id)
