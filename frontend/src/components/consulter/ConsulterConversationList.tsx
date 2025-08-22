@@ -31,6 +31,14 @@ export function ConsulterConversationList({ conversations, onAcceptExpression }:
         const conversationRound = index + 1
         const isLatestConversation = index === validConversations.length - 1
         
+        // Debug logging for round calculation
+        console.log('ConsulterConversationList Round Debug:', {
+          conversationIndex: index,
+          conversationRound,
+          intentionsWithRounds: conversation.aiIntentions.map(i => ({ id: i.id, round: i.round })),
+          firstIntentionRound: conversation.aiIntentions[0]?.round
+        })
+        
         return (
           <div key={conversation.id} className="space-y-2">
             {/* User Question - Right aligned */}

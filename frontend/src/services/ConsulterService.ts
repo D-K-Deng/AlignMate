@@ -77,7 +77,7 @@ export class ConsulterService {
             }
             
             return {
-              id: intention.id || `intention-${index}`,
+              id: generateId(),
               content: content,
               selected: false,
               round: 1
@@ -94,7 +94,7 @@ export class ConsulterService {
                 
                 if (Array.isArray(parsed)) {
                   intentionsData = parsed.map((item: any, index: number) => ({
-                    id: item.id || `intention-${index}`,
+                    id: generateId(),
                     content: item.description || item.content || '',
                     selected: false,
                     round: 1
@@ -109,7 +109,7 @@ export class ConsulterService {
       } else if (Array.isArray(response.data)) {
         // Fallback: direct array format
         intentionsData = response.data.map((intention: any, index: number) => ({
-          id: intention.id || `intention-${index}`,
+          id: generateId(),
           content: intention.description || intention.content || '',
           selected: false,
           round: 1

@@ -100,15 +100,26 @@ export function Consulter() {
       // Keep ALL existing intentions for global state management
       const existingIntentions = consulter.allIntentions ?? []
       
-      // Assign current round to new intentions
+      // IMPORTANT: Use current round for storing intentions, then increment after storage
+      const currentRoundForStorage = Number(consulter.round) || 1
+      
+      console.log('Consulter handleAskForAdvice round debug:', {
+        originalRound: consulter.round,
+        originalRoundType: typeof consulter.round,
+        currentRoundForStorage,
+        storageRoundType: typeof currentRoundForStorage
+      })
+      
+      // Assign current round to new intentions and ensure they start unselected
       const newIntentionsWithRound = result.intentions.map(intention => ({
         ...intention,
-        round: consulter.round // Set to current round
+        round: currentRoundForStorage, // Use consistent round number
+        selected: false // Ensure new intentions start unselected
       }))
       
       // For conversation display: current round (all new) + selected from history
       const selectedFromHistory = existingIntentions.filter(
-        intention => intention.selected && intention.round && intention.round < consulter.round
+        intention => intention.selected && intention.round && intention.round < currentRoundForStorage
       )
       const conversationIntentions = [...selectedFromHistory, ...newIntentionsWithRound]
       
@@ -136,13 +147,14 @@ export function Consulter() {
         newIntentionsWithRound,
         conversationIntentions,
         allIntentions: updatedAllIntentions,
-        currentRound: consulter.round
+        currentRoundForStorage,
+        nextRound: currentRoundForStorage + 1
       })
       
       setConsulterInput(originalInput)
       setConsulterGenerating(false)
       
-      // Increment round for next time
+      // Increment round AFTER storing conversation and intentions to ensure consistency
       incrementConsulterRound()
     } catch (error) {
       console.error('Failed to get advice:', error)

@@ -90,6 +90,19 @@ export function MemoTree() {
       milestone.type === 'project-start' || milestone.lineId === currentCheckpointLineId
     )
     
+    // Fallback: if no non-project-start milestones found with current lineId, show all milestones
+    // This handles cases where imported data has mismatched lineIds
+    const nonProjectStartMilestones = relevantMilestones.filter(m => m.type !== 'project-start')
+    if (nonProjectStartMilestones.length === 0 && allMilestones.length > 1) {
+      console.warn('MemoTree: No milestones found for current lineId, falling back to show all milestones')
+      return allMilestones.sort((a, b) => {
+        // Project Launch always first
+        if (a.type === 'project-start') return -1
+        if (b.type === 'project-start') return 1
+        return new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+      })
+    }
+    
     return relevantMilestones.sort((a, b) => {
       // Project Launch always first
       if (a.type === 'project-start') return -1
@@ -335,7 +348,7 @@ export function MemoTree() {
         </div>
       </div>
       {/* Legend */}
-      <div className="h-[60px] px-[16px] flex flex-wrap items-center justify-center gap-[12px] border-t border-[#E6E6E6] bg-[#F9F9F9] text-[10px] text-[#9F9F9F]">
+      {/* <div className="h-[60px] px-[16px] flex flex-wrap items-center justify-center gap-[12px] border-t border-[#E6E6E6] bg-[#F9F9F9] text-[10px] text-[#9F9F9F]">
         <div className="flex items-center gap-[4px]">
           <div className="w-[12px] h-[12px] bg-[#9A7BFF] rounded-full"></div>
           Goal update
@@ -352,7 +365,7 @@ export function MemoTree() {
           <div className="w-[20px] h-[20px] bg-[radial-gradient(77.27%_77.27%_at_31.82%_22.73%,#CDCBFF_0%,#FFF4F4_100%)] rounded-full border-2 border-[#D4FFA6]"></div>
           Now
         </div>
-      </div>
+      </div> */}
     </div>
   )
 }

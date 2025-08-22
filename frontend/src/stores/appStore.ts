@@ -97,7 +97,13 @@ export const useAppStore = create<AppState & AppActions>()(
     getCurrentConsulter: () => {
       const state = get()
       const checkpointId = state.currentCheckpointId || '__exploration__'
-      return state.consulterStates[checkpointId] || initialConsulterState
+      const consulter = state.consulterStates[checkpointId] || initialConsulterState
+      
+      // Ensure round is always a number to prevent NaN in calculations
+      return {
+        ...consulter,
+        round: Number(consulter.round) || 1
+      }
     },
 
     initializeApp: async () => {
@@ -851,13 +857,9 @@ export const useAppStore = create<AppState & AppActions>()(
           [checkpointId]: {
             ...currentConsulter,
             allIntentions: intentionsWithRound,
-            conversations: (currentConsulter.conversations || []).map(conv => ({
-              ...conv,
-              aiIntentions: conv.aiIntentions.map(intention => {
-                const globalIntention = intentionsWithRound.find(gi => gi.id === intention.id)
-                return globalIntention ? { ...intention, selected: globalIntention.selected } : intention
-              })
-            }))
+            // DO NOT sync conversation intentions here - this causes selection state conflicts
+            // Conversations should maintain their own intention states independently
+            // The sync should only happen in toggleIntentionSelection
           }
         }
       }))
@@ -986,12 +988,22 @@ export const useAppStore = create<AppState & AppActions>()(
 
       const currentConsulter = state.consulterStates[checkpointId] || initialConsulterState
       
+      // Ensure round is always a number to prevent NaN
+      const currentRound = Number(currentConsulter.round) || 1
+      const nextRound = currentRound + 1
+      
+      console.log('incrementConsulterRound debug:', {
+        currentRound,
+        currentRoundType: typeof currentConsulter.round,
+        nextRound
+      })
+      
       set((currentState) => ({
         consulterStates: {
           ...currentState.consulterStates,
           [checkpointId]: {
             ...currentConsulter,
-            round: currentConsulter.round + 1
+            round: nextRound
           }
         }
       }))

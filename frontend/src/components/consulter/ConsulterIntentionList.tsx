@@ -26,7 +26,10 @@ export function ConsulterIntentionList({
     allSuggestions: suggestions,
     currentRound,
     currentRoundSuggestions,
-    suggestionsWithRounds: suggestions.map(s => ({ id: s.id, content: s.content, round: s.round }))
+    suggestionsWithRounds: suggestions.map(s => ({ id: s.id, content: s.content, round: s.round })),
+    // Additional debug info
+    matchingRounds: suggestions.filter(s => s.round === currentRound).length,
+    uniqueRounds: [...new Set(suggestions.map(s => s.round))].sort()
   })
 
   return (

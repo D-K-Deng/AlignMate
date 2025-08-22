@@ -3,7 +3,7 @@ import { ServiceConfig, ServiceError, ServiceException, ApiResponse } from './ty
 // Default configuration
 const DEFAULT_CONFIG: ServiceConfig = {
   baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8000/api',
-  timeout: 30000, // 30 seconds
+  timeout: 600000, // 10 minutes
   retries: 3,
   headers: {
     'Content-Type': 'application/json',
