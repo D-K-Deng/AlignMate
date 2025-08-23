@@ -26,6 +26,12 @@ async def send_msg(req: ChatByLineRequest):
       3) 把本次用户消息保存到前端传入的 checkpointId 下，并把这条消息也作为最后一条 user 发给 GPT
     返回: { userMessage, aiResponse }
     """
+    SYSTEM_PROMPT = """你是一个有帮助的助手。请**始终**用 GitHub-Flavored Markdown (GFM) 回复：
+                    - 默认使用中文（除非用户另有要求）
+                    - 合适时使用 # / ## 标题、列表与表格
+                    - 代码用三反引号并标注语言：```python
+                    - 不要把普通段落整体包在代码块里
+                    """
     print("request:", req)
     db = _db
     line = await db.milestone_lines.find_one({"lineId": req.lineId})
@@ -82,9 +88,9 @@ async def send_msg(req: ChatByLineRequest):
     )
     saved_user = await create_message(user_msg)
 
-    messages_payload = [{"role": "system", "content": "You are a helpful assistant."}]
+    messages_payload = [{"role": "system", "content": SYSTEM_PROMPT}]
     messages_payload.extend(history)
-    messages_payload.append({"role": "user", "content": req.content})
+    messages_payload.append({"role": "user", "content": f"{req.content}\n\n（请用 Markdown 回复）"})
 
     payload = {"model": MODEL_ID, "messages": messages_payload}
     headers = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
