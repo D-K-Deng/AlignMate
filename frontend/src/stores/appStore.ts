@@ -100,9 +100,11 @@ export const useAppStore = create<AppState & AppActions>()(
       const consulter = state.consulterStates[checkpointId] || initialConsulterState
       
       // Ensure round is always a number to prevent NaN in calculations
+      // Ensure conversations is always an array to prevent iteration errors
       return {
         ...consulter,
-        round: Number(consulter.round) || 1
+        round: Number(consulter.round) || 1,
+        conversations: Array.isArray(consulter.conversations) ? consulter.conversations : []
       }
     },
 
@@ -816,6 +818,12 @@ export const useAppStore = create<AppState & AppActions>()(
       
       const currentConsulter = state.consulterStates[checkpointId] || initialConsulterState
       console.log('addConsulterConversation - Current consulter before update:', currentConsulter)
+      console.log('addConsulterConversation - conversations type:', typeof currentConsulter.conversations)
+      console.log('addConsulterConversation - conversations value:', currentConsulter.conversations)
+      console.log('addConsulterConversation - conversations isArray:', Array.isArray(currentConsulter.conversations))
+      
+      // Ensure conversations is always an array to prevent iteration errors
+      const safeConversations = Array.isArray(currentConsulter.conversations) ? currentConsulter.conversations : []
       
       set((currentState) => {
         const newState = {
@@ -823,7 +831,7 @@ export const useAppStore = create<AppState & AppActions>()(
             ...currentState.consulterStates,
             [checkpointId]: {
               ...currentConsulter,
-              conversations: [...currentConsulter.conversations, conversation]
+              conversations: [...safeConversations, conversation]
             }
           }
         }
@@ -880,7 +888,8 @@ export const useAppStore = create<AppState & AppActions>()(
         )
         
         // Sync all conversations with the updated selection
-        const updatedConversations = currentConsulter.conversations.map(conv => ({
+        const safeConversations = Array.isArray(currentConsulter.conversations) ? currentConsulter.conversations : []
+        const updatedConversations = safeConversations.map(conv => ({
           ...conv,
           aiIntentions: conv.aiIntentions.map(intention =>
             intention.id === suggestionId
