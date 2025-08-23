@@ -146,8 +146,55 @@ export function MemoTree() {
         >
           {/* Center the entire tree */}
           <div className="absolute left-1/2 top-4 transform -translate-x-1/2">
-            {/* Individual connection lines will be rendered below, no background line needed */}
-            {/* Render all checkpoints */}
+            {/* Render connections first (behind checkpoints) */}
+            {connections.map((connection, index) => {
+              const fromCheckpoint = checkpoints[connection.from]
+              const toCheckpoint = checkpoints[connection.to]
+              if (!fromCheckpoint || !toCheckpoint) return null
+              // Ensure positions exist
+              const fromPosition = fromCheckpoint.position || { x: 0, y: 0 }
+              const toPosition = toCheckpoint.position || { x: 0, y: 0 }
+              const isMainlineConnection = connection.type === 'mainline'
+              const startX = fromPosition.x
+              const startY = fromPosition.y // Center of checkpoint
+              const endX = toPosition.x
+              const endY = toPosition.y // Center of checkpoint
+              
+              // Universal line drawing for both mainline and branch connections
+              // Calculate direction vector
+              const deltaX = endX - startX
+              const deltaY = endY - startY
+              const totalLength = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
+              
+              // Handle edge case where nodes are at the same position
+              if (totalLength === 0) {
+                return null // Skip rendering if nodes overlap
+              }
+              
+              // Calculate angle for line rotation
+              const angle = Math.atan2(deltaY, deltaX) * (180 / Math.PI)
+              
+              // Safety checks for invalid values
+              if (!isFinite(totalLength) || !isFinite(angle) || totalLength <= 0) {
+                return null // Skip rendering if calculations are invalid
+              }
+              
+              return (
+                <div
+                  key={`connection-${index}`}
+                  className="absolute bg-[#CDCBFF] z-0"
+                  style={{
+                    left: `${startX}px`,
+                    top: `${startY}px`,
+                    width: `${totalLength}px`,
+                    height: '2px',
+                    transform: `rotate(${angle}deg)`,
+                    transformOrigin: '0 50%'
+                  }}
+                />
+              )
+            })}
+            {/* Render checkpoints on top */}
             {allCheckpoints.map((checkpoint) => {
               const isCurrentCheckpoint = checkpoint.id === currentCheckpointId
               // Ensure position exists, fallback to default if not
@@ -155,7 +202,7 @@ export function MemoTree() {
               return (
                 <div
                   key={checkpoint.id}
-                  className="absolute"
+                  className="absolute z-10"
                   style={{
                     left: `${position.x}px`,
                     top: `${position.y}px`,
@@ -212,85 +259,6 @@ export function MemoTree() {
                   </div>
                 </div>
               )
-            })}
-            {/* Render connections */}
-            {connections.map((connection, index) => {
-              const fromCheckpoint = checkpoints[connection.from]
-              const toCheckpoint = checkpoints[connection.to]
-              if (!fromCheckpoint || !toCheckpoint) return null
-              // Ensure positions exist
-              const fromPosition = fromCheckpoint.position || { x: 0, y: 0 }
-              const toPosition = toCheckpoint.position || { x: 0, y: 0 }
-              const isMainlineConnection = connection.type === 'mainline'
-              const startX = fromPosition.x
-              const startY = fromPosition.y + 15 // Bottom of checkpoint
-              const endX = toPosition.x
-              const endY = toPosition.y - 15 // Top of checkpoint
-              if (isMainlineConnection && startX === endX) {
-                // Vertical line segment from bottom of one checkpoint to top of next
-                const lineHeight = Math.abs(endY - startY)
-                return (
-                  <div
-                    key={`connection-${index}`}
-                    className="absolute w-[2px] bg-[#CDCBFF]"
-                    style={{
-                      left: `${startX}px`,
-                      top: `${Math.min(startY, endY)}px`,
-                      height: `${lineHeight}px`
-                    }}
-                  />
-                )
-              } else if (!isMainlineConnection) {
-                // Branch connection - diagonal line from parent edge to branch edge
-                const parentCenterX = fromPosition.x
-                const parentCenterY = fromPosition.y
-                const branchCenterX = toPosition.x
-                const branchCenterY = toPosition.y
-                
-                // Calculate direction vector
-                const deltaX = branchCenterX - parentCenterX
-                const deltaY = branchCenterY - parentCenterY
-                const totalLength = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
-                
-                // Handle edge case where nodes are at the same position
-                if (totalLength === 0) {
-                  return null // Skip rendering if nodes overlap
-                }
-                
-                // Node radius is ~15px, adjust start and end points to connect at node edges
-                const nodeRadius = 15
-                const startX = parentCenterX + (deltaX / totalLength) * nodeRadius
-                const startY = parentCenterY + (deltaY / totalLength) * nodeRadius
-                const endX = branchCenterX - (deltaX / totalLength) * nodeRadius
-                const endY = branchCenterY - (deltaY / totalLength) * nodeRadius
-                
-                // Recalculate for adjusted start/end points
-                const adjustedDeltaX = endX - startX
-                const adjustedDeltaY = endY - startY
-                const adjustedLength = Math.sqrt(adjustedDeltaX * adjustedDeltaX + adjustedDeltaY * adjustedDeltaY)
-                const angle = Math.atan2(adjustedDeltaY, adjustedDeltaX) * (180 / Math.PI)
-                
-                // Safety checks for invalid values
-                if (!isFinite(adjustedLength) || !isFinite(angle) || adjustedLength <= 0) {
-                  return null // Skip rendering if calculations are invalid
-                }
-                
-                return (
-                  <div
-                    key={`connection-${index}`}
-                    className="absolute bg-[#CDCBFF]"
-                    style={{
-                      left: `${startX}px`,
-                      top: `${startY}px`,
-                      width: `${adjustedLength}px`,
-                      height: '2px',
-                      transform: `rotate(${angle}deg)`,
-                      transformOrigin: '0 50%'
-                    }}
-                  />
-                )
-              }
-              return null
             })}
             {/* Milestone line and nodes */}
             {filteredMilestones.length > 0 && (
