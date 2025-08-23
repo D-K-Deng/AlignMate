@@ -26,6 +26,7 @@ async def send_msg(req: ChatByLineRequest):
       3) 把本次用户消息保存到前端传入的 checkpointId 下，并把这条消息也作为最后一条 user 发给 GPT
     返回: { userMessage, aiResponse }
     """
+    print("request:", req)
     db = _db
     line = await db.milestone_lines.find_one({"lineId": req.lineId})
     if not line:
@@ -33,6 +34,9 @@ async def send_msg(req: ChatByLineRequest):
     legend = list(map(str, (line.get("legend") or [])))
     if not legend:
         raise HTTPException(status_code=400, detail=f"lineId '{req.lineId}' 暂无 milestones（legend 为空）")
+
+    print("legend:", legend)
+    print("\n")
 
     checkpoint_sequence: list[str] = []
     for mid in legend:
@@ -50,7 +54,8 @@ async def send_msg(req: ChatByLineRequest):
     if not checkpoint_sequence:
         checkpoint_sequence = []
     
-
+    print("checkpoint_sequence:", checkpoint_sequence)
+    print("\n")
     history = []
     for cp_id in checkpoint_sequence:
         try:
@@ -65,6 +70,9 @@ async def send_msg(req: ChatByLineRequest):
             content = (m.get("content") or "").strip()
             if content:
                 history.append({"role": role, "content": content})
+                
+    print("history:")        
+    print(history)
     
     user_msg = Message(
         checkpointId=req.checkpointId,

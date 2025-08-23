@@ -98,7 +98,6 @@ async def list_milestones(
 
     return ApiResponse(success=True, data={"milestones": _to_plain(all_ms)})
 
-
 @router.post("/milestones/generate", response_model=ApiResponse)
 async def generate_milestones(req: MilestoneGenerationRequest, request: Request):
 
@@ -134,7 +133,6 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
             raise HTTPException(status_code=502, detail=f"AI response missing choices: {body}")
         message = choices[0].get("message") or {}
         content = (message.get("content") or "").strip()
-        # print("\n[milestones.generate][AI raw]:\n" + content[:2000] + "\n", flush=True)
 
         if content.startswith("```"):
             lines = [ln for ln in content.splitlines() if not ln.strip().startswith("```")]
@@ -206,22 +204,14 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
             if existing:
                 oid = existing["_id"]
 
-        if not oid:
-            # 允许先走你已有的 create_milestone
-            if reuse:
-                doc = await create_milestone({"title": title, "description": desc})
-                if doc and "_id" in doc:
-                    oid = _to_oid(doc["_id"])
+        if not oid and reuse:
+            doc = await create_milestone({"title": title, "description": desc})
+            if doc and "_id" in doc:
+                oid = _to_oid(doc["_id"])
+
         update_doc = {
-            "$set": {
-                "status": status,
-                "lineId": line_id,
-                "title": title,
-                "description": desc,
-            },
-            "$setOnInsert": {  
-                "checkpoints": []
-            }
+            "$set": {"status": status, "lineId": line_id, "title": title, "description": desc},
+            "$setOnInsert": {"checkpoints": []}
         }
 
         if oid:
@@ -236,30 +226,36 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
             raise HTTPException(status_code=500, detail="Failed to fetch milestone after insert/update.")
         return fresh
 
-
     async def _clone_line(source_line_id: str, new_line_id: str, parent_line_id: Optional[str]):
         await _ensure_line_doc(db, new_line_id, parent_line_id=parent_line_id)
         src_line, src_ms = await _fetch_line_with_milestones(db, source_line_id)
         if not src_line or not src_ms:
             return
+
         legend_ids = []
         for it in src_ms:
             fresh = await _upsert_ms(
-                it.get("title",""), it.get("description",""),
-                status=it.get("status","pending"),
+                it.get("title", ""),
+                it.get("description", ""),
+                status=it.get("status", "pending"),
                 line_id=new_line_id,
-                reuse=True
+                reuse=False
             )
+            cps = [str(x) for x in (it.get("checkpoints") or [])]
+            if cps:
+                await db.milestones.update_one({"_id": fresh["_id"]}, {"$set": {"checkpoints": cps}})
+
             legend_ids.append(str(fresh["_id"]))
+
         await db.milestone_lines.update_one(
             {"lineId": new_line_id},
             {"$set": {"legend": legend_ids, "activeIndex": src_line.get("activeIndex", 0)}}
         )
 
+
     from ..database import db as _db
     db = _db
 
-    # 目标线 ID 分配
     parent_line_id = None
     target_line_id = None
     if getattr(req, "branch", False):
@@ -276,7 +272,6 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
             target_line_id = await _allocate_next_line_id(db)
             await _ensure_line_doc(db, target_line_id)
 
-    #  空线生成基础线
     line_doc, milestones = await _fetch_line_with_milestones(db, target_line_id)
     if line_doc is None:
         raise HTTPException(status_code=500, detail="Milestone line doc not found or failed to create.")
@@ -284,11 +279,9 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
     did_generate = False
     if not milestones:
         gen_messages = [
-            {"role": "system", "content": (
-                "你是一个里程碑生成助手。只输出如下 JSON："
-                '{"mode":"create","milestones":[{"title":"...","description":"..."}]}'
-                "。不要输出多余文字/代码块。生成 3-6 个，标题简短，描述<=40字。"
-            )},
+            {"role": "system", "content":
+                '你是一个里程碑生成助手。只输出如下 JSON：{"mode":"create","milestones":[{"title":"...","description":"..."}]}。不要输出多余文字/代码块。生成 3-6 个，标题简短，描述<=40字。'
+            },
             {"role": "user", "content": f"任务/目标：{req.msg}"}
         ]
         result = _call_gpt(gen_messages)
@@ -301,19 +294,16 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
                 (ms.get("title") or "").strip(),
                 (ms.get("description") or "").strip(),
                 status=("in_progress" if idx == 0 else "pending"),
-                line_id=target_line_id,
-                reuse=True
+                line_id=target_line_id, reuse=True
             )
             legend_ids.append(str(fresh["_id"]))
         await db.milestone_lines.update_one({"_id": line_doc["_id"]}, {"$set": {"legend": legend_ids, "activeIndex": 0}})
         line_doc, milestones = await _fetch_line_with_milestones(db, target_line_id)
         did_generate = True
 
-    # 如果是刚生成，先把 checkpointId 记到当前 in_progress 再返回
     if did_generate:
         cur_idx = next((i for i, m in enumerate(milestones) if m.get("status") == "in_progress"), None)
         cur_ms = milestones[cur_idx] if cur_idx is not None else None
-
         cpid = getattr(req, "checkpointId", None)
         if cpid and cur_ms:
             cpid = str(cpid)
@@ -325,7 +315,6 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
                 if m["_id"] == cur_ms["_id"]:
                     milestones[i] = cur_ms
                     break
-
         return ApiResponse(success=True, data={
             "id": target_line_id,
             "milestones": _to_plain(milestones),
@@ -341,30 +330,21 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
             current_index = pending_index
 
     if current_index is None:
-        return ApiResponse(success=True, data={
-            "id": target_line_id,
-            "milestones": _to_plain(milestones),
-            "currentInProgress": None
-        })
+        return ApiResponse(success=True, data={"id": target_line_id, "milestones": _to_plain(milestones), "currentInProgress": None})
 
     current_ms = milestones[current_index]
     done_prefix = milestones[:current_index]
-    after_current = milestones[current_index+1:] if current_index + 1 < len(milestones) else []
+    after_current = milestones[current_index + 1:] if current_index + 1 < len(milestones) else []
 
     if (req.msg or "").strip():
         def _brief(ms_list):
-            return [{"title": m.get("title",""), "description": m.get("description","")} for m in ms_list]
+            return [{"title": m.get("title", ""), "description": m.get("description", "")} for m in ms_list]
 
         eval_messages = [
-            {"role": "system", "content": (
-                "你是里程碑评估助手。严格输出如下 JSON：\n"
-                '{ "action": "no" | "completed" | "pivot",'
-                '  "reason": "简短中文说明",'
-                '  "new": [ {"title":"...","description":"...","status":"in_progress|pending|completed"} ] }'
-                "。规则：无法判断或用户无进展→no；方向未变且当前已完成→completed；"
-                "方向改变→pivot，并返回**整条新线**（从头到尾，含状态），后端仅从当前起替换，所以请不要生成上面已经完成的重复内容。"
-            )},
-            {"role": "user", "content": (
+            {"role": "system", "content":
+                '你是里程碑评估助手。严格输出如下 JSON：{ "action": "no" | "completed" | "pivot", "reason": "简短中文说明", "new": [ {"title":"...","description":"...","status":"in_progress|pending|completed"} ] }。规则：无法判断或用户无进展→no；方向未变且当前已完成→completed；方向改变→pivot，并返回**整条新线**（从头到尾，含状态），后端仅从当前起替换，所以请不要生成上面已经完成的重复内容。'
+            },
+            {"role": "user", "content":
                 "已完成前缀（保留）：\n"
                 f"{json.dumps(_brief(done_prefix), ensure_ascii=False)}\n\n"
                 "当前进行中：\n"
@@ -373,7 +353,7 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
                 f"{json.dumps(_brief(after_current), ensure_ascii=False)}\n\n"
                 f"最新用户消息：{req.msg}\n"
                 "请严格按 JSON 返回。"
-            )}
+            }
         ]
         result = _call_gpt(eval_messages)
         action = None
@@ -396,32 +376,72 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
         elif action == "pivot":
             new_list = result.get("new") or []
             if isinstance(new_list, list) and new_list:
-                new_ids: List[str] = []
-                for j, it in enumerate(new_list):
-                    title = (it.get("title") or "").strip()
-                    desc  = (it.get("description") or "").strip()
-                    status = "in_progress" if j == 0 else "pending"
-                    fresh = await _upsert_ms(title, desc, status=status, line_id=target_line_id, reuse=False)
-                    new_ids.append(str(fresh["_id"]))
 
-                kept_prefix_ids = line_doc.get("legend", [])[:current_index]
+                if not getattr(req, "branch", False):
+                    prefix_ids_incl_current = line_doc.get("legend", [])[: current_index + 1]
 
-                from bson import ObjectId as _OID
-                if kept_prefix_ids:
-                    await db.milestones.update_many(
-                        {"_id": {"$in": [_OID(x) for x in kept_prefix_ids]}},
-                        {"$set": {"status": "completed"}}
+                    new_line_id = await _allocate_next_line_id(db)
+                    await _ensure_line_doc(db, new_line_id, parent_line_id=target_line_id)
+                    new_legend: List[str] = []
+                    id2ms = {str(m["_id"]): m for m in milestones}
+                    for pid in prefix_ids_incl_current:
+                        src_m = id2ms.get(pid)
+                        if not src_m:
+                            continue
+                        fresh = await _upsert_ms(
+                            src_m.get("title", ""),
+                            src_m.get("description", ""),
+                            status="completed",
+                            line_id=new_line_id,
+                            reuse=False
+                        )
+                        cps = [str(x) for x in (src_m.get("checkpoints") or [])]
+                        if cps:
+                            await db.milestones.update_one({"_id": fresh["_id"]}, {"$set": {"checkpoints": cps}})
+                        new_legend.append(str(fresh["_id"]))
+
+                    for j, it in enumerate(new_list):
+                        title = (it.get("title") or "").strip()
+                        desc  = (it.get("description") or "").strip()
+                        status = "in_progress" if j == 0 else "pending"
+                        fresh = await _upsert_ms(title, desc, status=status, line_id=new_line_id, reuse=False)
+                        new_legend.append(str(fresh["_id"]))
+
+                    await db.milestone_lines.update_one(
+                        {"lineId": new_line_id},
+                        {"$set": {"legend": new_legend, "activeIndex": len(prefix_ids_incl_current)}}
                     )
 
-                updated_legend = kept_prefix_ids + new_ids
-                await db.milestone_lines.update_one(
-                    {"_id": line_doc["_id"]},
-                    {"$set": {"legend": updated_legend, "activeIndex": len(kept_prefix_ids)}}
-                )
-                await db.milestones.delete_many({
-                    "lineId": target_line_id,
-                    "_id": {"$nin": [_OID(x) for x in updated_legend]}
-                })
+                    target_line_id = new_line_id
+                    line_doc, milestones = await _fetch_line_with_milestones(db, target_line_id)
+
+                else:
+                    new_ids: List[str] = []
+                    for j, it in enumerate(new_list):
+                        title = (it.get("title") or "").strip()
+                        desc  = (it.get("description") or "").strip()
+                        status = "in_progress" if j == 0 else "pending"
+                        fresh = await _upsert_ms(title, desc, status=status, line_id=target_line_id, reuse=False)
+                        new_ids.append(str(fresh["_id"]))
+
+                    kept_prefix_ids = line_doc.get("legend", [])[:current_index]
+                    from bson import ObjectId as _OID
+                    if kept_prefix_ids:
+                        await db.milestones.update_many(
+                            {"_id": {"$in": [_OID(x) for x in kept_prefix_ids]}},
+                            {"$set": {"status": "completed"}}
+                        )
+
+                    updated_legend = kept_prefix_ids + new_ids
+                    await db.milestone_lines.update_one(
+                        {"_id": line_doc["_id"]},
+                        {"$set": {"legend": updated_legend, "activeIndex": len(kept_prefix_ids)}}
+                    )
+                    await db.milestones.delete_many({
+                        "lineId": target_line_id,
+                        "_id": {"$nin": [_OID(x) for x in updated_legend]}
+                    })
+
 
         line_doc, milestones = await _fetch_line_with_milestones(db, target_line_id)
 
