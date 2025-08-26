@@ -1,9 +1,7 @@
 import requests
 import json
-import httpx
 from bson import ObjectId
 from fastapi import APIRouter, HTTPException, Response, Query
-from fastapi.responses import StreamingResponse
 from typing import List, Optional
 from ..database import db as _db
 from ..schemas import ApiResponse, Checkpoint, Message, MessageInputBatch, CheckpointSummaryRequest
@@ -21,42 +19,6 @@ from app.config import settings
 API_URL = settings.api_url
 API_KEY = settings.api_key
 MODEL_ID = "gpt-5-mini"
-
-async def _iter_gpt_sse(url: str, headers: dict, payload: dict):
-    """
-    逐条返回 content 的增量字符串（可能为空字符串，要在上层过滤）。
-    若出现错误，抛出异常或在上层统一处理。
-    """
-
-    payload = {**payload, "stream": True}
-    timeout = httpx.Timeout(60.0, connect=30.0, read=60.0)
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        async with client.stream("POST", url, headers=headers, json=payload) as r:
-            r.raise_for_status()
-            async for raw_line in r.aiter_lines():
-                if not raw_line:
-                    continue
-                line = raw_line.strip()
-                if not line.startswith("data:"):
-                    continue
-                data_str = line[5:].strip()
-                if data_str == "[DONE]":
-                    break
-                try:
-                    jd = json.loads(data_str)
-
-                    delta = (
-                        jd.get("choices", [{}])[0]
-                          .get("delta", {})
-                          .get("content", "")
-                    )
-
-                    if not delta:
-                        delta = jd.get("text", "")
-                    yield delta
-                except Exception:
-
-                    yield data_str
 
 router = APIRouter()
 
@@ -131,24 +93,37 @@ async def add_messages(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     return saved
-
-
-@router.post("/checkpoints/generate")
+@router.post("/checkpoints/generate", response_model=ApiResponse)
 async def generate_checkpoint_dot(msg: Message):
+
     history_raw = await get_messages(msg.id)
 
     def _simplify_history(items):
+
         simplified = []
         for it in items or []:
-            t = it.get("type") or it.get("role") or it.get("sender") or "user"
-            c = (it.get("content") or it.get("text") or it.get("message") or it.get("body") or "")
+
+            t = it.get("type")
+            if not t:
+                t = it.get("role") or it.get("sender") or "user"
+
+            c = (
+                it.get("content")
+                or it.get("text")
+                or it.get("message")
+                or it.get("body")
+                or ""
+            )
             c = str(c).strip()
-            if c:
-                simplified.append({"type": str(t), "content": c})
-        return simplified[-200:]
+            if not c:
+                continue
+            simplified.append({"type": str(t), "content": c})
+
+        MAX_ITEMS = 200 # 限制最大条目数
+        return simplified[-MAX_ITEMS:]
 
     history = _simplify_history(history_raw)
-
+    
     milestones_ctx = {"done_prefix": [], "current": None, "after_current": []}
     try:
         db = _db
@@ -161,11 +136,13 @@ async def generate_checkpoint_dot(msg: Message):
                     ids.append(str(ObjectId(v)))
                 except Exception:
                     ids.append(v)
+            
             items_by_id = {
                 str(doc["_id"]): doc
                 async for doc in db.milestones.find({"_id": {"$in": ids}})
             }
             ordered = [items_by_id[str(_id)] for _id in ids if str(_id) in items_by_id]
+            
             cur_idx = next((i for i, m in enumerate(ordered) if m.get("status") == "in_progress"), None)
             if cur_idx is None and isinstance(line_doc.get("activeIndex"), int):
                 ai = line_doc["activeIndex"]
@@ -173,6 +150,7 @@ async def generate_checkpoint_dot(msg: Message):
                     cur_idx = ai
             def _brief(ms):
                 return {"title": ms.get("title", ""), "description": ms.get("description", "")}
+
             if cur_idx is not None:
                 milestones_ctx["done_prefix"] = [_brief(m) for m in ordered[:cur_idx]]
                 if cur_idx < len(ordered):
@@ -182,6 +160,8 @@ async def generate_checkpoint_dot(msg: Message):
                 milestones_ctx["after_current"] = [_brief(m) for m in ordered]
     except Exception:
         pass
+            
+            
 
     system_prompt = (
         "你是一个严格且审慎的对话“打点”判定器。默认不打点，只有在明确触发或综合评分达到阈值时才打点。\n"
@@ -230,46 +210,25 @@ async def generate_checkpoint_dot(msg: Message):
             {"role": "user",   "content": user_prompt}
         ]
     }
-    headers = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
-
-    def _sse(data: str, event: str = "message"):
-        return f"event: {event}\ndata: {data}\n\n"
-
-    async def _gen():
-        yield _sse("{}", "start")
-
-        acc = []
-        try:
-            async for delta in _iter_gpt_sse(API_URL, headers, payload):
-                if not delta:
-                    continue
-                acc.append(delta)
-                yield _sse(json.dumps(delta, ensure_ascii=False), "delta")
-        except httpx.HTTPStatusError as e:
-            err = {"status": e.response.status_code, "body": e.response.text[:500]}
-            yield _sse(json.dumps(err, ensure_ascii=False), "error")
-            return
-        except Exception as e:
-            yield _sse(json.dumps({"message": str(e)}, ensure_ascii=False), "error")
-            return
-
-        full = "".join(acc).strip().lower()
-        if full == "no":
-            result = {"needDot": "no"}
-        else:
-            summary = full
-            result = {"needDot": "yes", "summary": summary}
-
-        yield _sse(json.dumps(result, ensure_ascii=False), "result")
-        yield _sse("{}", "end")
-
-    headers_out = {
-        "Cache-Control": "no-cache",
-        "Connection": "keep-alive",
-        "X-Accel-Buffering": "no",
+    headers = {
+        "Authorization": f"Bearer {API_KEY}",
+        "Content-Type": "application/json"
     }
-    return StreamingResponse(_gen(), media_type="text/event-stream; charset=utf-8", headers=headers_out)
 
+    try:
+        resp = requests.post(API_URL, headers=headers, json=payload, timeout=15)
+        resp.raise_for_status()
+        content = resp.json()["choices"][0]["message"]["content"].strip().lower()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"AI 请求失败: {e}")
+
+    if content == "no":
+        return ApiResponse(success=True, data={"needDot": "no"})
+    else:
+        return ApiResponse(success=True, data={
+            "needDot": "yes",
+            "summary": content
+        })
 
 @router.post("/checkpoints/summary", status_code=204)
 async def summarize_checkpoint(req: CheckpointSummaryRequest):
