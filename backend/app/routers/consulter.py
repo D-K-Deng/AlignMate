@@ -19,7 +19,6 @@ MODEL_ID = "gpt-5-mini"
 
 router = APIRouter()
 
-
 @router.post("/consulter/intentions", response_model=ApiResponse)
 async def get_intentions(req: IntentionsRequest):
     payload = {
