@@ -18,7 +18,7 @@ source .venv/bin/activate
 
 # 2. Install dependencies
 pip install --upgrade pip
-pip install fastapi uvicorn motor pydantic pydantic-settings requests
+pip install fastapi uvicorn motor pydantic pydantic-settings requests httpx
 pip install -r requirements.txt
 
 # 3. Run development server

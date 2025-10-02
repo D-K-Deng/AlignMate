@@ -1,5 +1,6 @@
 // Service adapter to integrate services with existing appStore logic
 import { Message, Checkpoint, Milestone } from '@/types'
+import { generateId } from '@/lib/utils'
 import { chatService } from './ChatService'
 import { consulterService } from './ConsulterService'
 import { checkpointService } from './CheckpointService'
@@ -11,32 +12,96 @@ export class ServiceAdapter {
   /**
    * Send a chat message and handle the full conversation flow
    * This integrates with the existing appStore logic
+   *
+   * @param onAiChunk - 如果提供，使用流式传输并逐块回调；否则使用普通方式
    */
   async sendChatMessage(
     checkpointId: string,
     lineId: string,
     content: string,
     onUserMessage?: (message: Message) => void,
-    onAiResponse?: (message: Message) => void
+    onAiResponse?: (message: Message) => void,
+    onAiChunk?: (chunk: string) => void
   ): Promise<{ userMessage: Message; aiResponse: Message }> {
     try {
       serviceLogger.info('ServiceAdapter', 'sendChatMessage', `Sending message to checkpoint ${checkpointId}`)
-      
+
+      // 如果提供了 onAiChunk，使用流式传输
+      if (onAiChunk) {
+        return await this.sendChatMessageWithStreaming(
+          checkpointId,
+          lineId,
+          content,
+          onUserMessage,
+          onAiResponse,
+          onAiChunk
+        )
+      }
+
+      // 否则使用原有的非流式方式
       const response = await chatService.sendMessage(checkpointId, lineId, content)
-      
+
       // Notify callbacks (frontend will handle storing in UI state)
       onUserMessage?.(response.userMessage)
       onAiResponse?.(response.aiResponse)
-      
+
       // Note: Messages are already saved to database by chatService.sendMessage
       // No need to call addMessagesToCheckpoint again to avoid duplicates
-      
+
       serviceLogger.info('ServiceAdapter', 'sendChatMessage', 'Message sent successfully')
       return response
-      
+
     } catch (error) {
       serviceLogger.error('ServiceAdapter', 'sendChatMessage', 'Failed to send message', error as Error)
       throw error
+    }
+  }
+
+  /**
+   * 使用流式传输发送消息（内部方法）
+   */
+  private async sendChatMessageWithStreaming(
+    checkpointId: string,
+    lineId: string,
+    content: string,
+    onUserMessage?: (message: Message) => void,
+    onAiResponse?: (message: Message) => void,
+    onAiChunk?: (chunk: string) => void
+  ): Promise<{ userMessage: Message; aiResponse: Message }> {
+    // 创建用户消息
+    const userMessage: Message = {
+      id: generateId(),
+      type: 'user',
+      content: content,
+      timestamp: new Date()
+    }
+
+    // 立即通知用户消息
+    onUserMessage?.(userMessage)
+
+    // 使用流式 API 获取 AI 响应
+    const aiResponse = await chatService.sendMessageStream(
+      checkpointId,
+      lineId,
+      content,
+      (chunk: string) => {
+        // 转发文本片段
+        onAiChunk?.(chunk)
+      },
+      (fullResponse: string) => {
+        // 流式传输完成后的回调
+        serviceLogger.debug('ServiceAdapter', 'sendChatMessageWithStreaming', `Streaming completed: ${fullResponse.length} chars`)
+      }
+    )
+
+    // 通知完整的 AI 响应
+    onAiResponse?.(aiResponse)
+
+    serviceLogger.info('ServiceAdapter', 'sendChatMessageWithStreaming', 'Streaming message sent successfully')
+
+    return {
+      userMessage,
+      aiResponse
     }
   }
 

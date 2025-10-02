@@ -93,7 +93,8 @@ export class ChatService {
    * Send message with streaming response (for real-time AI responses)
    */
   async sendMessageStream(
-    checkpointId: string, 
+    checkpointId: string,
+    lineId: string,
     content: string,
     onChunk: (chunk: string) => void,
     onComplete?: (fullResponse: string) => void
@@ -103,23 +104,102 @@ export class ChatService {
         return this.mockSendMessageStream(checkpointId, content, onChunk, onComplete)
       }
 
-      // TODO: Implement real streaming when backend supports it
-      // For now, fall back to regular sendMessage
-      const response = await this.sendMessage(checkpointId, '1', content) // Use default lineId for streaming
-      
-      // Simulate streaming by chunking the response
-      const aiResponse = response.aiResponse.content
-      const chunks = aiResponse.split(' ')
-      
-      for (let i = 0; i < chunks.length; i++) {
-        const chunk = i === 0 ? chunks[i] : ' ' + chunks[i]
-        onChunk(chunk)
-        // Small delay to simulate streaming
-        await new Promise(resolve => setTimeout(resolve, 50))
+      // 实现真正的 SSE 流式传输
+      const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8000/api'
+      const url = `${baseUrl}/chat/send`
+
+      const request: SendMessageRequest = {
+        checkpointId,
+        lineId,
+        content,
+        timestamp: new Date()
       }
 
-      onComplete?.(aiResponse)
-      return response.aiResponse
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'text/event-stream',
+        },
+        body: JSON.stringify(request)
+      })
+
+      if (!response.ok) {
+        throw new ServiceException('STREAM_FAILED', `HTTP ${response.status}: ${response.statusText}`)
+      }
+
+      if (!response.body) {
+        throw new ServiceException('STREAM_FAILED', 'No response body')
+      }
+
+      // 使用 ReadableStream API 处理 SSE
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder('utf-8')
+      let accumulatedContent = ''
+      let buffer = ''
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+
+          if (done) break
+
+          // 解码数据块
+          buffer += decoder.decode(value, { stream: true })
+
+          // 按行分割（SSE 格式）
+          const lines = buffer.split('\n')
+          // 保留最后一个不完整的行
+          buffer = lines.pop() || ''
+
+          for (const line of lines) {
+            const trimmedLine = line.trim()
+            if (!trimmedLine) continue
+
+            // 解析 SSE 事件
+            if (trimmedLine.startsWith('event:')) {
+              const eventType = trimmedLine.substring(6).trim()
+              continue  // 事件类型行，继续读取下一行的 data
+            }
+
+            if (trimmedLine.startsWith('data:')) {
+              const dataStr = trimmedLine.substring(5).trim()
+
+              try {
+                const data = JSON.parse(dataStr)
+
+                // 处理 delta 事件（文本片段）
+                if (typeof data === 'string') {
+                  // 直接的字符串片段
+                  accumulatedContent += data
+                  onChunk(data)
+                } else if (data.message) {
+                  // 错误消息
+                  throw new ServiceException('STREAM_ERROR', data.message)
+                }
+              } catch (parseError) {
+                // 如果不是 JSON，可能是纯文本片段
+                if (dataStr !== '{}' && dataStr !== '') {
+                  console.warn('Failed to parse SSE data:', dataStr)
+                }
+              }
+            }
+          }
+        }
+      } finally {
+        reader.releaseLock()
+      }
+
+      // 调用完成回调
+      onComplete?.(accumulatedContent)
+
+      // 返回完整的 AI 消息
+      return {
+        id: generateId(),
+        type: 'ai',
+        content: accumulatedContent,
+        timestamp: new Date()
+      }
     } catch (error) {
       console.error('ChatService.sendMessageStream error:', error)
       throw error

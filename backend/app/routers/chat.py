@@ -82,10 +82,11 @@ async def send_msg_stream(req: ChatByLineRequest):
         - event: start/delta/end/error
         - data: JSON 或文本
         """
-        
         yield "event: start\ndata: {}\n\n"
 
-        acc_chunks = []
+        acc_chunks: list[str] = []
+        last_usage = None  # 缓存最后一个 usage，随 end 一起返回给前端
+
         try:
             timeout = httpx.Timeout(600.0)
             async with httpx.AsyncClient(timeout=timeout) as client:
@@ -99,27 +100,40 @@ async def send_msg_stream(req: ChatByLineRequest):
                     async for raw_line in r.aiter_lines():
                         if raw_line is None:
                             continue
-                        line = raw_line.strip()
-                        if not line:
+                        sse_line = raw_line.strip()
+                        if not sse_line:
+                            continue
+                        if not sse_line.startswith("data:"):
+                            # 只处理 data: 行，其他 SSE 字段直接忽略
                             continue
 
-                        if line.startswith("data:"):
-                            data_str = line[5:].strip()
-                            if data_str == "[DONE]":
-                                break
+                        data_str = sse_line[5:].strip()
+                        if data_str == "[DONE]":
+                            break
 
-                            try:
-                                jd = json.loads(data_str)
-                                delta = (jd.get("choices", [{}])[0]
-                                           .get("delta", {})
-                                           .get("content", ""))
-                                if delta:
-                                    acc_chunks.append(delta)
+                        # 尝试解析 JSON；OpenAI 的 SSE 分片是单行 JSON
+                        try:
+                            jd = json.loads(data_str)
+                        except Exception:
+                            # 非 JSON（不应出现），忽略而不是把它当 delta 发出去
+                            continue
 
-                                    yield f"event: delta\ndata: {json.dumps(delta, ensure_ascii=False)}\n\n"
-                            except Exception:
+                        # 优先处理 usage（有些实现会在最后一个分片里给出 usage）
+                        if "usage" in jd and jd.get("usage"):
+                            last_usage = jd["usage"]
 
-                                yield f"event: delta\ndata: {json.dumps(data_str, ensure_ascii=False)}\n\n"
+                        # 处理标准流式块：choices[0].delta.content
+                        choices = jd.get("choices")
+                        if isinstance(choices, list) and len(choices) > 0:
+                            delta_obj = (choices[0] or {}).get("delta") or {}
+
+                            # 有些分片只会带 role/tool_calls/finish_reason，不带 content
+                            content_piece = delta_obj.get("content")
+                            if content_piece:
+                                acc_chunks.append(content_piece)
+                                # 只把纯文本片段发给前端
+                                yield f"event: delta\ndata: {json.dumps(content_piece, ensure_ascii=False)}\n\n"
+                        # 其他字段（如 finish_reason、system_fingerprint 等）此处无需下发
         except Exception as e:
             yield f"event: error\ndata: {json.dumps({'message': str(e)}, ensure_ascii=False)}\n\n"
             return
@@ -134,11 +148,12 @@ async def send_msg_stream(req: ChatByLineRequest):
             )
             try:
                 await create_message(ai_msg)
-                yield f"event: end\ndata: {json.dumps({'saved': True}, ensure_ascii=False)}\n\n"
+                # 在 end 里把 usage 一并返回给前端，便于展示或统计
+                yield f"event: end\ndata: {json.dumps({'saved': True, 'usage': last_usage}, ensure_ascii=False)}\n\n"
             except Exception as e:
                 yield f"event: error\ndata: {json.dumps({'save_failed': str(e)}, ensure_ascii=False)}\n\n"
         else:
-            yield "event: end\ndata: {\"saved\": false}\n\n"
+            yield f"event: end\ndata: {json.dumps({'saved': False, 'usage': last_usage}, ensure_ascii=False)}\n\n"
 
     resp_headers = {
         "Cache-Control": "no-cache",

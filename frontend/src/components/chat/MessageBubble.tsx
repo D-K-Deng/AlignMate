@@ -47,42 +47,51 @@ export function MessageBubble({ message, isLastUserMessage = false }: MessageBub
       <div className={bubbleClasses}>
         <div className={cn(textClasses, "max-w-full overflow-hidden break-words")}>
           {!isUser ? (
-            <ReactMarkdown
-              remarkPlugins={[remarkGfm]}
-              components={{
-                code({ className, children, ...props }: any) {
-                  const match = /language-(\w+)/.exec(className || '')
-                  const isInline = !match || (props as any).inline
-                  return !isInline ? (
-                    <SyntaxHighlighter
-                      style={tomorrow}
-                      language={match[1]}
-                      PreTag="div"
-                      className="text-[11px] rounded-md"
-                      {...props}
-                    >
-                      {String(children).replace(/\n$/, '')}
-                    </SyntaxHighlighter>
-                  ) : (
-                    <code className="bg-gray-100 px-1 py-0.5 rounded text-[11px]" {...props}>
-                      {children}
-                    </code>
-                  )
-                },
-                p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
-                ul: ({ children }) => <ul className="list-disc list-inside mb-2 last:mb-0 space-y-1">{children}</ul>,
-                ol: ({ children }) => <ol className="list-decimal list-inside mb-2 last:mb-0 space-y-1">{children}</ol>,
-                li: ({ children }) => <li className="text-[12px]">{children}</li>,
-                h1: ({ children }) => <h1 className="text-[14px] font-bold mb-2">{children}</h1>,
-                h2: ({ children }) => <h2 className="text-[13px] font-bold mb-2">{children}</h2>,
-                h3: ({ children }) => <h3 className="text-[12px] font-bold mb-1">{children}</h3>,
-                strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
-                em: ({ children }) => <em className="italic">{children}</em>,
-                blockquote: ({ children }) => <blockquote className="border-l-2 border-gray-300 pl-3 italic text-gray-600 my-2">{children}</blockquote>
-              }}
-            >
-              {message.content}
-            </ReactMarkdown>
+            <>
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                components={{
+                  code({ className, children, ...props }: any) {
+                    const match = /language-(\w+)/.exec(className || '')
+                    const isInline = !match || (props as any).inline
+                    return !isInline ? (
+                      <SyntaxHighlighter
+                        style={tomorrow}
+                        language={match[1]}
+                        PreTag="div"
+                        className="text-[11px] rounded-md"
+                        {...props}
+                      >
+                        {String(children).replace(/\n$/, '')}
+                      </SyntaxHighlighter>
+                    ) : (
+                      <code className="bg-gray-100 px-1 py-0.5 rounded text-[11px]" {...props}>
+                        {children}
+                      </code>
+                    )
+                  },
+                  p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
+                  ul: ({ children }) => <ul className="list-disc list-inside mb-2 last:mb-0 space-y-1">{children}</ul>,
+                  ol: ({ children }) => <ol className="list-decimal list-inside mb-2 last:mb-0 space-y-1">{children}</ol>,
+                  li: ({ children }) => <li className="text-[12px]">{children}</li>,
+                  h1: ({ children }) => <h1 className="text-[14px] font-bold mb-2">{children}</h1>,
+                  h2: ({ children }) => <h2 className="text-[13px] font-bold mb-2">{children}</h2>,
+                  h3: ({ children }) => <h3 className="text-[12px] font-bold mb-1">{children}</h3>,
+                  strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+                  em: ({ children }) => <em className="italic">{children}</em>,
+                  blockquote: ({ children }) => <blockquote className="border-l-2 border-gray-300 pl-3 italic text-gray-600 my-2">{children}</blockquote>
+                }}
+              >
+                {message.content}
+              </ReactMarkdown>
+
+              {message.isStreaming && (
+                <span
+                  className="inline-block w-[8px] h-[8px] bg-black rounded-full ml-1 animate-blink"
+                  style={{ verticalAlign: 'middle' }}
+                />
+              )}
+            </>
           ) : (
             <span>{message.content}</span>
           )}

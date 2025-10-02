@@ -3,7 +3,6 @@
 import { useEffect, RefObject } from 'react'
 import { useAppStore } from '@/stores/appStore'
 import { MessageBubble } from './MessageBubble'
-import { TypingIndicator } from './TypingIndicator'
 
 interface ChatMessagesProps {
   scrollRef: RefObject<HTMLDivElement>
@@ -68,6 +67,16 @@ export function ChatMessages({ scrollRef }: ChatMessagesProps) {
     }
   }, [isSendingMessage])
 
+  // Auto-scroll during streaming content generation
+  useEffect(() => {
+    if (messages.length > 0) {
+      const lastMessage = messages[messages.length - 1]
+      if (lastMessage.isStreaming && lastMessage.content) {
+        scrollToBottom()
+      }
+    }
+  }, [messages.map(m => m.content).join('')])
+
   // Find the last message with isDashed flag (for Quote functionality in backtrack state)  
   const lastDashedMessageId = messages.length > 0 && messages[messages.length - 1].isDashed
     ? messages[messages.length - 1].id 
@@ -81,7 +90,6 @@ export function ChatMessages({ scrollRef }: ChatMessagesProps) {
 
   return (
     <>
-      
       {messages.map((message) => (
         <MessageBubble
           key={message.id}
@@ -89,11 +97,6 @@ export function ChatMessages({ scrollRef }: ChatMessagesProps) {
           isLastUserMessage={message.id === lastDashedMessageId}
         />
       ))}
-      
-      {/* Typing indicator when AI is responding */}
-      {isSendingMessage && (
-        <TypingIndicator className="mt-4" />
-      )}
     </>
   )
 }

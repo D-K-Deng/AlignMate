@@ -21,8 +21,8 @@ interface AppActions {
   // Message actions
   addMessage: (message: Omit<Message, 'id' | 'timestamp'>, targetCheckpointId?: string) => void
   sendMessage: (content: string) => Promise<void>
-  handleFirstMessage: (content: string, userMessage: Message) => Promise<void>
-  handleRegularMessage: (content: string, checkpointId: string, userMessage: Message) => Promise<void>
+  handleFirstMessage: (content: string, userMessage: Message, aiMessageId: string) => Promise<void>
+  handleRegularMessage: (content: string, checkpointId: string, userMessage: Message, aiMessageId: string) => Promise<void>
   
   // Checkpoint actions
   createCheckpoint: (checkpoint: Omit<Checkpoint, 'id' | 'timestamp'>) => void
@@ -36,6 +36,8 @@ interface AppActions {
   // Chat actions
   setChatInput: (input: string) => void
   setSendingMessage: (isSending: boolean) => void
+  updateStreamingMessage: (messageId: string, content: string) => void
+  setStreamingMessage: (messageId: string | null) => void
   
   // Milestone actions
   createMilestone: (milestone: Omit<Milestone, 'id' | 'timestamp'>) => void
@@ -86,6 +88,7 @@ const initialState: AppState = {
   chatInput: '',
   isSendingMessage: false,
   immediateMessages: [], // Initialize empty immediate messages array
+  streamingMessageId: null,  // 当前流式传输的消息 ID
   isInitialized: false,
   taskName: 'Task Name'
 }
@@ -131,6 +134,30 @@ export const useAppStore = create<AppState & AppActions>()(
       set({ isSendingMessage: isSending })
     },
 
+    setStreamingMessage: (messageId) => {
+      set({ streamingMessageId: messageId })
+    },
+
+    updateStreamingMessage: (messageId, content) => {
+      const state = get()
+
+      // Update checkpoint messages
+      const updatedCheckpoints = { ...state.checkpoints }
+      Object.keys(updatedCheckpoints).forEach(checkpointId => {
+        const checkpoint = updatedCheckpoints[checkpointId]
+        if (checkpoint.messages.some(msg => msg.id === messageId)) {
+          updatedCheckpoints[checkpointId] = {
+            ...checkpoint,
+            messages: checkpoint.messages.map(msg =>
+              msg.id === messageId ? { ...msg, content } : msg
+            )
+          }
+        }
+      })
+
+      set({ checkpoints: updatedCheckpoints })
+    },
+
     // Simplified addMessage - only used for specific cases where we know the target checkpoint
     addMessage: (messageData, targetCheckpointId?: string) => {
       const message: Message = (messageData as any).id && (messageData as any).timestamp ? {
@@ -170,7 +197,7 @@ export const useAppStore = create<AppState & AppActions>()(
       const isFirstMessage = !checkpointId || Object.keys(initialState.checkpoints).length === 0
 
       get().setSendingMessage(true)
-      
+
       // Immediately add user message to chat for better UX
       const userMessage: Message = {
         id: generateId(),
@@ -178,18 +205,29 @@ export const useAppStore = create<AppState & AppActions>()(
         content: trimmedContent,
         timestamp: new Date()
       }
-      
-      // Batch update: add message and clear input
+
+      // Immediately create AI placeholder for instant typing indicator
+      const aiMessageId = generateId()
+      const aiPlaceholder: Message = {
+        id: aiMessageId,
+        type: 'ai',
+        content: '',
+        timestamp: new Date(Date.now() + 1), // +1ms to ensure it comes after user message
+        isStreaming: true
+      }
+
+      // Batch update: add user message, AI placeholder, and clear input
       set((state) => ({
-        immediateMessages: [...state.immediateMessages, userMessage],
-        chatInput: '' // Clear input immediately
+        immediateMessages: [...state.immediateMessages, userMessage, aiPlaceholder],
+        chatInput: '', // Clear input immediately
+        streamingMessageId: aiMessageId // Track streaming message ID
       }))
 
       try {
         if (isFirstMessage) {
-          await get().handleFirstMessage(trimmedContent, userMessage)
+          await get().handleFirstMessage(trimmedContent, userMessage, aiMessageId)
         } else {
-          await get().handleRegularMessage(trimmedContent, checkpointId!, userMessage)
+          await get().handleRegularMessage(trimmedContent, checkpointId!, userMessage, aiMessageId)
         }
       } catch (error) {
         console.error('Failed to send message:', error)
@@ -201,7 +239,7 @@ export const useAppStore = create<AppState & AppActions>()(
       }
     },
 
-    handleFirstMessage: async (content: string, userMessage: Message) => {
+    handleFirstMessage: async (content: string, userMessage: Message, aiMessageId: string) => {
       const { serviceAdapter } = await import('@/services')
       try {
             // Step 1: Create root checkpoint
@@ -257,7 +295,7 @@ export const useAppStore = create<AppState & AppActions>()(
                 },
                 [conversationCheckpoint.id]: {
                   ...conversationCheckpoint,
-                  messages: [userMessage], // Add the user message we created earlier
+                  messages: [], // User message will be added in sendChatMessage callback
                   hasBranchAncestor: false
                 }
               },
@@ -266,30 +304,82 @@ export const useAppStore = create<AppState & AppActions>()(
                 [projectStartMilestone.id]: projectStartMilestone
               },
               currentCheckpointId: conversationCheckpoint.id,
-              immediateMessages: [] // Clear immediate messages since they're now in the checkpoint
+              immediateMessages: currentState.immediateMessages.filter(m => m.type !== 'user') // Keep AI placeholder, remove user message
             }))
             
             // Then update generated milestones to store (this will merge with existing milestones)
             get().updateMilestonesFromGeneration(initialMilestoneResponse.milestones)
-            
-            // Step 5: Send message using the real conversation checkpoint ID
+
+            // Step 5: Move AI placeholder from immediateMessages to checkpoint
+            // (AI placeholder was already created in sendMessage for instant typing indicator)
+            const currentImmediateMessages = get().immediateMessages
+            const aiPlaceholder = currentImmediateMessages.find(m => m.id === aiMessageId)
+
+            if (aiPlaceholder) {
+              set((state) => ({
+                checkpoints: {
+                  ...state.checkpoints,
+                  [conversationCheckpoint.id]: {
+                    ...state.checkpoints[conversationCheckpoint.id],
+                    messages: [...(state.checkpoints[conversationCheckpoint.id].messages || []), aiPlaceholder]
+                  }
+                },
+                immediateMessages: state.immediateMessages.filter(m => m.id !== aiMessageId)
+              }))
+            }
+
+            // Step 6: Send message using the real conversation checkpoint ID with streaming
             await serviceAdapter.sendChatMessage(
               conversationCheckpoint.id,
               rootCheckpoint.lineId || '1', // Use root checkpoint lineId as sender
               content.trim(),
-              () => {}, // Skip user message callback since we already added it
+              (backendUserMessage) => {
+                // Use backend userMessage (contains _id and processed content)
+                // but preserve original timestamp to maintain correct message order
+                const correctedUserMessage = {
+                  ...backendUserMessage,
+                  timestamp: userMessage.timestamp // Use frontend original timestamp
+                }
+
+                // Add corrected user message before AI placeholder in checkpoint
+                set((state) => {
+                  const currentMessages = state.checkpoints[conversationCheckpoint.id]?.messages || []
+                  // Filter out AI placeholder temporarily, add user message, then add AI placeholder back
+                  const aiMsg = currentMessages.find(m => m.id === aiMessageId)
+                  const otherMessages = currentMessages.filter(m => m.id !== aiMessageId)
+
+                  return {
+                    checkpoints: {
+                      ...state.checkpoints,
+                      [conversationCheckpoint.id]: {
+                        ...state.checkpoints[conversationCheckpoint.id],
+                        messages: aiMsg ? [...otherMessages, correctedUserMessage, aiMsg] : [...otherMessages, correctedUserMessage]
+                      }
+                    }
+                  }
+                })
+              },
               (aiResponse) => {
-                // Add AI response directly to conversation checkpoint
+                // 流式传输完成，更新消息状态
                 set((state) => ({
                   checkpoints: {
                     ...state.checkpoints,
                     [conversationCheckpoint.id]: {
                       ...state.checkpoints[conversationCheckpoint.id],
-                      messages: [...(state.checkpoints[conversationCheckpoint.id].messages || []), aiResponse]
+                      messages: state.checkpoints[conversationCheckpoint.id].messages.map(msg =>
+                        msg.id === aiMessageId
+                          ? { ...msg, content: aiResponse.content, isStreaming: false }
+                          : msg
+                      )
                     }
-                  }
+                  },
+                  streamingMessageId: null  // 清除流式传输标记
                 }))
                 get().setSendingMessage(false) // Clear sending state when AI response arrives
+              },
+              (chunk) => {
+                // 流式更新回调：逐步累积内容
+                get().updateStreamingMessage(aiMessageId, (get().checkpoints[conversationCheckpoint.id]?.messages.find(m => m.id === aiMessageId)?.content || '') + chunk)
               }
             )
             
@@ -315,7 +405,7 @@ export const useAppStore = create<AppState & AppActions>()(
       }
     },
 
-    handleRegularMessage: async (content: string, checkpointId: string, userMessage: Message) => {
+    handleRegularMessage: async (content: string, checkpointId: string, userMessage: Message, aiMessageId: string) => {
       const { serviceAdapter } = await import('@/services')
       
       // Step 1: Try to generate new checkpoint first to determine final destination
@@ -362,38 +452,55 @@ export const useAppStore = create<AppState & AppActions>()(
         }
       }
       
-      // Step 4: Send message to final target checkpoint (add messages directly to final destination)
+      // Step 4: Move AI placeholder from immediateMessages to checkpoint
+      // (AI placeholder was already created in sendMessage for instant typing indicator)
+      const currentImmediateMessages = get().immediateMessages
+      const aiPlaceholder = currentImmediateMessages.find(m => m.id === aiMessageId)
+
+      // Step 5: Send message to final target checkpoint with streaming
       const senderLineId = get().checkpoints[checkpointId]?.lineId || '1'
       await serviceAdapter.sendChatMessage(
         targetCheckpointId,
         senderLineId, // Use sender checkpoint lineId
         content,
-        (userMessage) => {
-          // Add user message directly to final target checkpoint and clear immediate messages
+        (backendUserMessage) => {
+          // Use backend userMessage (contains _id and processed content)
+          // but preserve original timestamp to maintain correct message order
+          const correctedUserMessage = {
+            ...backendUserMessage,
+            timestamp: userMessage.timestamp // Use frontend original timestamp
+          }
+
           set((state) => ({
             checkpoints: {
               ...state.checkpoints,
               [targetCheckpointId]: {
                 ...state.checkpoints[targetCheckpointId],
-                messages: [...(state.checkpoints[targetCheckpointId].messages || []), userMessage]
+                messages: [...(state.checkpoints[targetCheckpointId].messages || []), correctedUserMessage, aiPlaceholder!]
               }
             },
-            immediateMessages: []
+            immediateMessages: [], // Clear all immediate messages (both user and AI are now in checkpoint)
+            streamingMessageId: aiMessageId
           }))
         },
         (aiResponse) => {
-          // Add AI response directly to final target checkpoint
+          // 流式传输完成，更新最终消息状态
           set((state) => ({
             checkpoints: {
               ...state.checkpoints,
               [targetCheckpointId]: {
                 ...state.checkpoints[targetCheckpointId],
-                messages: [...(state.checkpoints[targetCheckpointId].messages || []), aiResponse]
+                messages: state.checkpoints[targetCheckpointId].messages.map(msg =>
+                  msg.id === aiMessageId
+                    ? { ...msg, content: aiResponse.content, isStreaming: false }
+                    : msg
+                )
               }
-            }
+            },
+            streamingMessageId: null
           }))
           get().setSendingMessage(false)
-          
+
           // Update layout after all messages are in final position
           const updatedState = get()
           if (updatedState.currentCheckpointId) {
@@ -404,6 +511,10 @@ export const useAppStore = create<AppState & AppActions>()(
             set({ checkpoints: updatedCheckpoints })
             get().recalculateLayout()
           }
+        },
+        (chunk) => {
+          // 流式更新回调
+          get().updateStreamingMessage(aiMessageId, (get().checkpoints[targetCheckpointId]?.messages.find(m => m.id === aiMessageId)?.content || '') + chunk)
         }
       )
       
@@ -1130,7 +1241,8 @@ export const useAppStore = create<AppState & AppActions>()(
           consulterStates: state.consulterStates,
           chatInput: state.chatInput,
           isSendingMessage: state.isSendingMessage,
-          immediateMessages: state.immediateMessages, // Add missing field
+          immediateMessages: state.immediateMessages,
+          streamingMessageId: state.streamingMessageId,  // 保存流式消息状态
           isInitialized: state.isInitialized,
           taskName: state.taskName
         })

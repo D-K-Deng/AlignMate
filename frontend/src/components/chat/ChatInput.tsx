@@ -89,13 +89,24 @@ export function ChatInput() {
           content: messageContent.trim(),
           timestamp: new Date()
         }
-        
-        // Add to immediate messages for instant display
+
+        // Immediately create AI placeholder for instant typing indicator
+        const aiMessageId = generateId()
+        const aiPlaceholder: Message = {
+          id: aiMessageId,
+          type: 'ai',
+          content: '',
+          timestamp: new Date(Date.now() + 1), // +1ms to ensure it comes after user message
+          isStreaming: true
+        }
+
+        // Add both messages to immediate messages for instant display
         useAppStore.setState((state) => ({
-          immediateMessages: [...state.immediateMessages, userMessage],
-          chatInput: '' // Clear input immediately
+          immediateMessages: [...state.immediateMessages, userMessage, aiPlaceholder],
+          chatInput: '', // Clear input immediately
+          streamingMessageId: aiMessageId // Track streaming message
         }))
-        
+
         // Set sending state for typing indicator
         setSendingMessage(true)
         
@@ -111,16 +122,17 @@ export function ChatInput() {
         // Send message to the new branch checkpoint with AI response
         if (newCheckpointId) {
           try {
-            
+
             // Use service layer to send message and get AI response for branch checkpoint
             const { serviceAdapter } = await import('@/services')
-            
-            // Clear immediate messages now that checkpoint is created
-            useAppStore.setState((state) => ({ immediateMessages: [] }))
-            
-            // Add user message to branch checkpoint (reuse the message we created earlier)
+
+            // Add user message and AI placeholder to branch checkpoint (reuse the ones we created earlier)
             addMessageToCheckpoint(newCheckpointId, userMessage)
-            
+            addMessageToCheckpoint(newCheckpointId, aiPlaceholder)
+
+            // Clear immediate messages now that they're in checkpoint
+            useAppStore.setState((state) => ({ immediateMessages: [] }))
+
             const parentLineId = checkpoints[targetCheckpointId]?.lineId || '1'
             const result = await serviceAdapter.sendChatMessage(
               newCheckpointId,
@@ -128,20 +140,56 @@ export function ChatInput() {
               messageContent.trim(),
               () => {}, // Skip user message callback since we already added it above
               (aiResponse) => {
-                // Ensure AI response timestamp is after user message
-                const aiResponseWithCorrectTime = {
-                  ...aiResponse,
-                  timestamp: new Date(Math.max(
-                    new Date(aiResponse.timestamp).getTime(),
-                    userMessage.timestamp.getTime() + 1000 // Add 1 second after user message
-                  ))
-                }
-                
-                // Add AI response to the specific branch checkpoint (not current)
-                addMessageToCheckpoint(newCheckpointId, aiResponseWithCorrectTime)
+                // 流式传输完成，更新最终消息状态
+                useAppStore.setState((state) => {
+                  const checkpoint = state.checkpoints[newCheckpointId]
+                  if (!checkpoint) return state
+
+                  return {
+                    ...state,
+                    checkpoints: {
+                      ...state.checkpoints,
+                      [newCheckpointId]: {
+                        ...checkpoint,
+                        messages: checkpoint.messages.map(msg =>
+                          msg.id === aiMessageId
+                            ? { ...msg, content: aiResponse.content, isStreaming: false }
+                            : msg
+                        )
+                      }
+                    },
+                    streamingMessageId: null
+                  }
+                })
+
                 // Clear sending state when AI response arrives
                 setSendingMessage(false)
                 console.log('Branch AI response added successfully')
+              },
+              (chunk) => {
+                // 流式更新回调：逐步累积内容
+                useAppStore.setState((state) => {
+                  const checkpoint = state.checkpoints[newCheckpointId]
+                  if (!checkpoint) return state
+
+                  const currentMessage = checkpoint.messages.find(m => m.id === aiMessageId)
+                  const currentContent = currentMessage?.content || ''
+
+                  return {
+                    ...state,
+                    checkpoints: {
+                      ...state.checkpoints,
+                      [newCheckpointId]: {
+                        ...checkpoint,
+                        messages: checkpoint.messages.map(msg =>
+                          msg.id === aiMessageId
+                            ? { ...msg, content: currentContent + chunk }
+                            : msg
+                        )
+                      }
+                    }
+                  }
+                })
               }
             )
             

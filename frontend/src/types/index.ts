@@ -5,6 +5,7 @@ export interface Message {
   timestamp: Date
   isHighlighted?: boolean
   isDashed?: boolean
+  isStreaming?: boolean  // 标识消息是否正在流式传输中
 }
 
 export interface Checkpoint {
@@ -86,7 +87,8 @@ export interface AppState {
   chatInput: string
   isSendingMessage: boolean
   immediateMessages: Message[] // Messages to display immediately while checkpoints are being created
-  
+  streamingMessageId: string | null  // 当前正在流式传输的消息 ID
+
   // UI state
   isInitialized: boolean
   taskName: string

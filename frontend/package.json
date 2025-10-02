@@ -25,6 +25,7 @@
     "dagre": "^0.8.5",
     "eslint": "^8",
     "eslint-config-next": "14.0.0",
+    "httpx": "^3.0.1",
     "idb": "^7.1.1",
     "lucide-react": "^0.290.0",
     "msw": "^2.0.0",
