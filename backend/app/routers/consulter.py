@@ -1,6 +1,8 @@
 import requests, json
 from fastapi import APIRouter, HTTPException
 from datetime import datetime, timezone
+from typing import List
+from bson import ObjectId
 from ..schemas import (
     ApiResponse,
     IntentionSuggestion,
@@ -12,6 +14,7 @@ from ..schemas import (
 from ..crud import create_message
 from ..database import settings
 from app.config import settings
+from ..database import db as _db
 
 API_URL = settings.api_url
 API_KEY = settings.api_key
@@ -19,8 +22,22 @@ MODEL_ID = "gpt-5-mini"
 
 router = APIRouter()
 
+def _to_plain(o):
+    if isinstance(o, ObjectId):
+        return str(o)
+    if isinstance(o, datetime):
+        return o.isoformat()
+    if isinstance(o, dict):
+        return {k: _to_plain(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_to_plain(x) for x in o]
+    return o
+
+
+
 @router.post("/consulter/intentions", response_model=ApiResponse)
 async def get_intentions(req: IntentionsRequest):
+    db =_db
     payload = {
         "model": MODEL_ID,
         "messages": [
@@ -47,6 +64,13 @@ async def get_intentions(req: IntentionsRequest):
         data = resp.json()
         content = data["choices"][0]["message"]["content"].strip()
     except Exception as e:
+        await db.consulter_logs.insert_one({
+            "type": "intentions",
+            "ok": False,
+            "reason": str(e),
+            "request": _to_plain(req.model_dump()),
+            "timestamp": datetime.now(timezone.utc),
+        })
         raise HTTPException(status_code=500, detail=f"Intention API error: {e}")
 
     suggestions: list[IntentionSuggestion]
@@ -59,11 +83,21 @@ async def get_intentions(req: IntentionsRequest):
     except (json.JSONDecodeError, TypeError, ValueError) as err:
         suggestions = [IntentionSuggestion(id="1", description=content)]
 
+    await db.consulter_logs.insert_one({
+        "type": "intentions",
+        "ok": True,
+        "request": _to_plain(req.model_dump()),
+        "raw_output": content,
+        "parsed": [s.model_dump() for s in suggestions],
+        "timestamp": datetime.now(timezone.utc),
+    })
+    
     return ApiResponse(success=True, data={"allIntentions": suggestions})
 
 
 @router.post("/consulter/generate", response_model=ApiResponse)
 async def generate_expression(req: GenerateExpressionRequest):
+    db = _db
     system_msg = f"""你是表达生成助手，
 根据意图 {req.selectedIntentions} 和原始问题 “{req.originalQuestion}”，
 给出一句完整的建议表达。
@@ -91,6 +125,13 @@ async def generate_expression(req: GenerateExpressionRequest):
         data = resp.json()
         expression = data["choices"][0]["message"]["content"].strip()
     except Exception as e:
+        await db.consulter_logs.insert_one({
+            "type": "generate",
+            "ok": False,
+            "reason": str(e),
+            "request": _to_plain(req.model_dump()),
+            "timestamp": datetime.now(timezone.utc),
+        })
         raise HTTPException(status_code=500, detail=f"Generate API error: {e}")
 
     conv_id = f"consulter-{datetime.now(timezone.utc).timestamp()}"
@@ -101,6 +142,16 @@ async def generate_expression(req: GenerateExpressionRequest):
         timestamp=datetime.now(timezone.utc),
     )
     await create_message(ai_msg)
+    
+    await db.consulter_logs.insert_one({
+        "type": "generate",
+        "ok": True,
+        "request": _to_plain(req.model_dump()),
+        "response": expression,
+        "conversationId": conv_id,
+        "linkedMessageId": getattr(ai_msg, "_id", None),  # 若 create_message 会回写 _id，可补上
+        "timestamp": datetime.now(timezone.utc),
+    })
 
     result = GenerateExpressionResponse(
         expression=expression,
