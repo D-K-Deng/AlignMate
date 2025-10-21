@@ -11,7 +11,8 @@ from ..crud import (
     create_branch_checkpoint,
     add_messages_to_checkpoint,
     get_messages,
-    get_milestones
+    get_milestones,
+    get_aggregated_messages
 )
 
 from app.config import settings
@@ -321,4 +322,23 @@ async def summarize_checkpoint(req: CheckpointSummaryRequest):
             pass
     return Response(status_code=204)
 
-    
+@router.get(
+    "/checkpoints/{checkpoint_id}/aggregated-messages",
+    response_model=ApiResponse,
+    summary="获取 Checkpoint 的聚合消息",
+    description="返回从根节点到当前 checkpoint 的所有消息，以及下一个 checkpoint 的预览消息（如果存在）"
+)
+async def get_checkpoint_aggregated_messages(checkpoint_id: str):
+    """
+    获取 checkpoint 的聚合消息（包含所有祖先路径的消息 + preview）
+    """
+    try:
+        result = await get_aggregated_messages(checkpoint_id)
+        return ApiResponse(success=True, data=result)
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error fetching aggregated messages: {e}"
+        )
+
+

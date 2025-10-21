@@ -61,7 +61,8 @@ interface AppActions {
   syncAllData: (lineId?: string) => Promise<void>
   syncCheckpointContent: () => Promise<void>
   syncMilestonesWithPreservation: () => Promise<void>
-  
+  loadMessagesFromBackend: (checkpointId: string) => Promise<void>
+
   // Persistence
   saveToStorage: () => Promise<void>
   loadFromStorage: () => Promise<void>
@@ -279,7 +280,8 @@ export const useAppStore = create<AppState & AppActions>()(
               status: 'completed', // Mark as completed since we've started
               checkpoints: [rootCheckpoint.id], // Bind to root checkpoint where project starts
               timestamp: new Date(),
-              type: 'project-start' // Special type for sorting priority
+              type: 'project-start', // Special type for sorting priority
+              lineId: initialMilestoneResponse.id || '1'
             }
             
             // Step 5: Add checkpoints and initial milestone to frontend state first (batch update)
@@ -682,12 +684,16 @@ export const useAppStore = create<AppState & AppActions>()(
     },
 
     setCurrentCheckpoint: async (checkpointId) => {
+      // Clear immediate messages when switching checkpoints
+      set({ immediateMessages: [] })
+
       // Fine-grained sync: only update content, preserve frontend state
       await Promise.all([
         get().syncCheckpointContent(),
-        get().syncMilestonesWithPreservation()
+        get().syncMilestonesWithPreservation(),
+        get().loadMessagesFromBackend(checkpointId)
       ])
-      
+
       set((state) => {
         const { updatedCheckpoints } = calculateActiveCheckpoints(
           state.checkpoints,
@@ -1207,27 +1213,68 @@ export const useAppStore = create<AppState & AppActions>()(
       try {
         const { serviceAdapter } = await import('@/services')
         const backendMilestones = await serviceAdapter.syncMilestones() // Get all milestones
-        
+
         const state = get()
         const milestonesRecord: Record<string, Milestone> = {}
-        
+
         // Preserve frontend-created milestones (like Project Launch)
         Object.values(state.milestones).forEach(milestone => {
           if (milestone.type === 'project-start' || milestone.id.startsWith('frontend-')) {
             milestonesRecord[milestone.id] = milestone // Keep frontend milestone
           }
         })
-        
+
         // Add/update backend milestones
         backendMilestones.forEach(milestone => {
           milestonesRecord[milestone.id] = milestone
         })
-        
+
         set({ milestones: milestonesRecord })
         console.log('✅ Milestones synced with preservation')
-        
+
       } catch (error) {
         console.error('Failed to sync milestones:', error)
+      }
+    },
+
+    loadMessagesFromBackend: async (checkpointId: string) => {
+      try {
+        const { apiClient } = await import('@/services/apiClient')
+        const response = await apiClient.get<any>(`/checkpoints/${checkpointId}/aggregated-messages`)
+
+        if (!response.success || !response.data) {
+          console.warn(`No messages data returned from backend for checkpoint ${checkpointId}`)
+          return
+        }
+
+        // Extract messages from response
+        const messages: Message[] = response.data.messages.map((msg: any) => ({
+          ...msg,
+          id: msg._id || msg.id,
+          timestamp: new Date(msg.timestamp),
+          _id: undefined
+        }))
+
+        // Update checkpoint messages from backend
+        set((state) => {
+          const checkpoint = state.checkpoints[checkpointId]
+          if (!checkpoint) return state
+
+          return {
+            checkpoints: {
+              ...state.checkpoints,
+              [checkpointId]: {
+                ...checkpoint,
+                messages
+              }
+            }
+          }
+        })
+
+        console.log(`✅ Loaded ${messages.length} messages from backend for checkpoint ${checkpointId}`)
+      } catch (error) {
+        console.error(`Failed to load messages from backend for checkpoint ${checkpointId}:`, error)
+        // Fail silently - frontend data still works
       }
     },
 
@@ -1275,6 +1322,11 @@ export const useAppStore = create<AppState & AppActions>()(
           set(migratedState)
           // Recalculate layout after loading
           get().recalculateLayout()
+
+          // Load messages from backend for current checkpoint
+          if (migratedState.currentCheckpointId) {
+            await get().loadMessagesFromBackend(migratedState.currentCheckpointId)
+          }
         } else {
           // Load initial data through service layer
           // For now, don't pass lineId to load all data
@@ -1308,6 +1360,11 @@ export const useAppStore = create<AppState & AppActions>()(
             milestones: milestonesRecord,
             currentCheckpointId: mostRecentCheckpointId // Set most recent checkpoint as current
           })
+
+          // Load messages from backend for current checkpoint
+          if (mostRecentCheckpointId) {
+            await get().loadMessagesFromBackend(mostRecentCheckpointId)
+          }
         }
       } catch (error) {
         console.error('Failed to load state from storage:', error)
