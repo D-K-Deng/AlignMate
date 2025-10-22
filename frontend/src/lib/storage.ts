@@ -14,6 +14,7 @@ class StorageManager {
   private readonly DB_NAME = 'alignmate-db'
   private readonly DB_VERSION = 1
   private readonly STORE_NAME = 'appState'
+  private activeKey = 'current'
 
   async init(): Promise<void> {
     if (this.db) return
@@ -25,22 +26,26 @@ class StorageManager {
     })
   }
 
+  setActiveUser(username?: string | null): void {
+    this.activeKey = username ? `user:${username}` : 'current'
+  }
+
   async saveState(state: AppState): Promise<void> {
     if (!this.db) await this.init()
     
-    await this.db!.put('appState', state, 'current')
+    await this.db!.put(this.STORE_NAME, state, this.activeKey)
   }
 
   async loadState(): Promise<AppState | null> {
     if (!this.db) await this.init()
     
-    return await this.db!.get('appState', 'current') || null
+    return await this.db!.get(this.STORE_NAME, this.activeKey) || null
   }
 
   async clearState(): Promise<void> {
     if (!this.db) await this.init()
     
-    await this.db!.clear('appState')
+    await this.db!.delete(this.STORE_NAME, this.activeKey)
   }
 
   // Export current state as backup data

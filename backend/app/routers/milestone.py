@@ -1,5 +1,5 @@
 import requests, json
-from fastapi import APIRouter, HTTPException, Request, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional, Tuple
 from ..schemas import ApiResponse, MilestoneGenerationRequest
@@ -8,6 +8,7 @@ from bson import ObjectId
 from datetime import datetime
 from app.config import settings
 from ..database import db as _db
+from ..dependencies import require_username
 
 API_URL = settings.api_url
 API_KEY = settings.api_key
@@ -21,6 +22,7 @@ async def list_milestones(
         default=None,
         description="可选的里程碑线 ID（lineId）。不传则返回所有 line 的里程碑。"
     ),
+    username: str = Depends(require_username),
 ):
     """
     - 传 `id`：只返回该 lineId 的 milestones。
@@ -64,7 +66,7 @@ async def list_milestones(
 
         items_by_id = {
             str(doc["_id"]): doc
-            async for doc in db.milestones.find({"_id": {"$in": oid_list}})
+            async for doc in db.milestones.find({"_id": {"$in": oid_list}, "username": username})
         }
         ordered = [items_by_id[k] for k in legend if k in items_by_id]
         return ordered
@@ -77,14 +79,14 @@ async def list_milestones(
             return (1, str(s))
 
     if id is not None:
-        line = await db.milestone_lines.find_one({"lineId": str(id)})
+        line = await db.milestone_lines.find_one({"lineId": str(id), "username": username})
         if not line:
             return ApiResponse(success=True, data={"milestones": []})
         legend = line.get("legend") or []
         ms = await _fetch_by_legend_order(legend)
         return ApiResponse(success=True, data={"milestones": _to_plain(ms)})
 
-    lines = [doc async for doc in db.milestone_lines.find({}, {"lineId": 1, "legend": 1})]
+    lines = [doc async for doc in db.milestone_lines.find({"username": username}, {"lineId": 1, "legend": 1})]
     if not lines:
         return ApiResponse(success=True, data={"milestones": []})
 
@@ -99,7 +101,11 @@ async def list_milestones(
     return ApiResponse(success=True, data={"milestones": _to_plain(all_ms)})
 
 @router.post("/milestones/generate", response_model=ApiResponse)
-async def generate_milestones(req: MilestoneGenerationRequest, request: Request):
+async def generate_milestones(
+    req: MilestoneGenerationRequest,
+    request: Request,
+    username: str = Depends(require_username),
+):
 
     def _to_plain(obj):
         from bson import ObjectId as _OID
@@ -152,7 +158,7 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
         return parsed
 
     async def _allocate_next_line_id(db) -> str:
-        used = await db.milestone_lines.distinct("lineId")
+        used = await db.milestone_lines.distinct("lineId", {"username": username})
         nums = {int(x) for x in used if str(x).isdigit()}
         n = 1
         while n in nums:
@@ -160,29 +166,41 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
         return str(n)
 
     async def _ensure_line_doc(db, line_id: str, parent_line_id: Optional[str] = None):
-        doc = await db.milestone_lines.find_one({"lineId": line_id})
+        doc = await db.milestone_lines.find_one({"lineId": line_id, "username": username})
         if doc:
             return doc
-        to_insert = {"lineId": line_id, "parentLineId": parent_line_id, "legend": [], "activeIndex": 0}
+        to_insert = {
+            "lineId": line_id,
+            "parentLineId": parent_line_id,
+            "legend": [],
+            "activeIndex": 0,
+            "username": username,
+        }
         await db.milestone_lines.insert_one(to_insert)
-        return await db.milestone_lines.find_one({"lineId": line_id})
+        return await db.milestone_lines.find_one({"lineId": line_id, "username": username})
 
     async def _fetch_line_with_milestones(db, line_id: str):
-        line = await db.milestone_lines.find_one({"lineId": line_id})
+        line = await db.milestone_lines.find_one({"lineId": line_id, "username": username})
         if not line:
             return None, []
         legend = line.get("legend", [])
         if not legend:
-            cur = db.milestones.find({"lineId": line_id}).sort("_id", 1)
+            cur = db.milestones.find({"lineId": line_id, "username": username}).sort("_id", 1)
             ms = [doc async for doc in cur]
             if ms:
                 legend_ids = [str(d["_id"]) for d in ms]
-                await db.milestone_lines.update_one({"_id": line["_id"]}, {"$set": {"legend": legend_ids}})
+                await db.milestone_lines.update_one(
+                    {"_id": line["_id"], "username": username},
+                    {"$set": {"legend": legend_ids}}
+                )
                 line["legend"] = legend_ids
             return line, ms
         from bson import ObjectId as _OID
         ids = [_OID(x) if isinstance(x, str) else x for x in legend]
-        items_by_id = {str(doc["_id"]): doc async for doc in db.milestones.find({"_id": {"$in": ids}})}
+        items_by_id = {
+            str(doc["_id"]): doc
+            async for doc in db.milestones.find({"_id": {"$in": ids}, "username": username})
+        }
         ordered = [items_by_id[k] for k in legend if k in items_by_id]
         return line, ordered
 
@@ -209,7 +227,9 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
 
         oid = None
         if reuse:
-            existing = await db.milestones.find_one({"title": title, "lineId": line_id})
+            existing = await db.milestones.find_one(
+                {"title": title, "lineId": line_id, "username": username}
+            )
             if existing:
                 oid = existing["_id"]
 
@@ -217,7 +237,7 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
             base_doc = {"title": title, "description": desc, "lineId": line_id}
             if ms_type is not None:
                 base_doc["type"] = ms_type
-            doc = await create_milestone(base_doc)
+            doc = await create_milestone(base_doc, username=username)
             if doc and "_id" in doc:
                 oid = _to_oid(doc["_id"])
 
@@ -231,6 +251,7 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
             set_fields["type"] = ms_type
         if checkpoints is not None:
             set_fields["checkpoints"] = [str(cp) for cp in checkpoints]
+        set_fields["username"] = username
 
         set_on_insert: Dict[str, Any] = {}
         if checkpoints is None:
@@ -241,10 +262,14 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
             update_doc["$setOnInsert"] = set_on_insert
 
         if oid:
-            await db.milestones.update_one({"_id": _to_oid(oid)}, update_doc, upsert=True)
-            key = {"_id": _to_oid(oid)}
+            await db.milestones.update_one(
+                {"_id": _to_oid(oid), "username": username},
+                update_doc,
+                upsert=True
+            )
+            key = {"_id": _to_oid(oid), "username": username}
         else:
-            key = {"title": title, "lineId": line_id}
+            key = {"title": title, "lineId": line_id, "username": username}
             await db.milestones.update_one(key, update_doc, upsert=True)
 
         fresh = await db.milestones.find_one(key)
@@ -270,12 +295,15 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
             )
             cps = [str(x) for x in (it.get("checkpoints") or [])]
             if cps:
-                await db.milestones.update_one({"_id": fresh["_id"]}, {"$set": {"checkpoints": cps}})
+                await db.milestones.update_one(
+                    {"_id": fresh["_id"], "username": username},
+                    {"$set": {"checkpoints": cps}}
+                )
 
             legend_ids.append(str(fresh["_id"]))
 
         await db.milestone_lines.update_one(
-            {"lineId": new_line_id},
+            {"lineId": new_line_id, "username": username},
             {"$set": {"legend": legend_ids, "activeIndex": src_line.get("activeIndex", 0)}}
         )
 
@@ -284,10 +312,10 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
             return
         filters = []
         try:
-            filters.append({"_id": ObjectId(cp_id)})
+            filters.append({"_id": ObjectId(cp_id), "username": username})
         except Exception:
             pass
-        filters.append({"_id": cp_id})
+        filters.append({"_id": cp_id, "username": username})
         for filt in filters:
             res = await db.checkpoints.update_one(filt, {"$set": {"lineId": line_id}})
             if res.matched_count:

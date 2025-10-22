@@ -1,6 +1,6 @@
 import { Message } from '@/types'
 import { generateId } from '@/lib/utils'
-import { apiClient } from './apiClient'
+import { apiClient, getAuthContext } from './apiClient'
 import { 
   SendMessageRequest, 
   SendMessageResponse, 
@@ -115,12 +115,21 @@ export class ChatService {
         timestamp: new Date()
       }
 
+      const auth = getAuthContext()
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'Accept': 'text/event-stream',
+      }
+      if (auth.username) {
+        headers['X-Align-User'] = auth.username
+        if (auth.pin) {
+          headers['X-Align-Pin'] = auth.pin
+        }
+      }
+
       const response = await fetch(url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'text/event-stream',
-        },
+        headers,
         body: JSON.stringify(request)
       })
 

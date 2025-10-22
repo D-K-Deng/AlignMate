@@ -1,5 +1,25 @@
 import { ServiceConfig, ServiceError, ServiceException, ApiResponse } from './types'
 
+type AuthContext = {
+  username?: string
+  pin?: string | null
+}
+
+let authContext: AuthContext = {}
+
+export const setAuthContext = (context: AuthContext): void => {
+  authContext = {
+    username: context.username || undefined,
+    pin: context.pin || undefined,
+  }
+}
+
+export const clearAuthContext = (): void => {
+  authContext = {}
+}
+
+export const getAuthContext = (): AuthContext => ({ ...authContext })
+
 // Default configuration
 const DEFAULT_CONFIG: ServiceConfig = {
   baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8000/api',
@@ -26,12 +46,28 @@ export class ApiClient {
     options: RequestInit = {}
   ): Promise<ApiResponse<T>> {
     const url = `${this.config.baseUrl}${endpoint}`
+    const { headers: optionHeaders, ...restOptions } = options
+
+    const mergedHeaders = new Headers(this.config.headers as HeadersInit)
+    if (optionHeaders) {
+      const extraHeaders = new Headers(optionHeaders as HeadersInit)
+      extraHeaders.forEach((value, key) => mergedHeaders.set(key, value))
+    }
+    if (authContext.username) {
+      mergedHeaders.set('X-Align-User', authContext.username)
+      if (authContext.pin) {
+        mergedHeaders.set('X-Align-Pin', authContext.pin)
+      } else {
+        mergedHeaders.delete('X-Align-Pin')
+      }
+    } else {
+      mergedHeaders.delete('X-Align-User')
+      mergedHeaders.delete('X-Align-Pin')
+    }
+
     const requestOptions: RequestInit = {
-      ...options,
-      headers: {
-        ...this.config.headers,
-        ...options.headers,
-      },
+      ...restOptions,
+      headers: mergedHeaders,
       // Add timeout using AbortController
       signal: AbortSignal.timeout(this.config.timeout),
     }

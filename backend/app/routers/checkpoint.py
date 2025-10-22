@@ -1,20 +1,21 @@
-import requests
 import json
+import requests
 from bson import ObjectId
-from fastapi import APIRouter, HTTPException, Response, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from typing import List, Optional
-from ..database import db as _db
-from ..schemas import ApiResponse, Checkpoint, Message, MessageInputBatch, CheckpointSummaryRequest
+
 from ..crud import (
-    get_checkpoints,
-    create_checkpoint,
-    create_branch_checkpoint,
     add_messages_to_checkpoint,
+    create_branch_checkpoint,
+    create_checkpoint,
+    get_aggregated_messages,
+    get_checkpoints,
     get_messages,
     get_milestones,
-    get_aggregated_messages
 )
-
+from ..database import db as _db
+from ..dependencies import require_username
+from ..schemas import ApiResponse, Checkpoint, CheckpointSummaryRequest, Message, MessageInputBatch
 from app.config import settings
 
 API_URL = settings.api_url
@@ -34,22 +35,27 @@ async def list_checkpoints(
         None,
         description="可选：checkpoint 的 _id",
         example="689d98083723544bcccfe825"
-    )
+    ),
+    username: str = Depends(require_username),
 ):
     cp_id = id
     if not cp_id:
-        return await get_checkpoints()
+        return await get_checkpoints(username)
 
     db = _db
     try:
-        filt = {"_id": ObjectId(cp_id)}
+        filt = {"_id": ObjectId(cp_id), "username": username}
     except Exception:
-        filt = {"_id": cp_id}
+        filt = {"_id": cp_id, "username": username}
 
     doc = await db.checkpoints.find_one(filt)
     if not doc:
         try:
-            alt = {"_id": cp_id} if isinstance(filt["_id"], ObjectId) else {"_id": ObjectId(cp_id)}
+            alt = (
+                {"_id": cp_id, "username": username}
+                if isinstance(filt["_id"], ObjectId)
+                else {"_id": ObjectId(cp_id), "username": username}
+            )
             doc = await db.checkpoints.find_one(alt)
         except Exception:
             doc = None
@@ -61,14 +67,22 @@ async def list_checkpoints(
     return [doc]
 
 @router.post("/checkpoints", response_model=Checkpoint)
-async def add_checkpoint(cp: Checkpoint):
-    return await create_checkpoint(cp)
+async def add_checkpoint(
+    cp: Checkpoint,
+    username: str = Depends(require_username),
+):
+    cp.username = username
+    return await create_checkpoint(cp, username)
 
 @router.post("/checkpoints/branch", response_model=Checkpoint)
-async def branch_checkpoint(cp: Checkpoint):
+async def branch_checkpoint(
+    cp: Checkpoint,
+    username: str = Depends(require_username),
+):
     if not cp.parentId:
         raise HTTPException(status_code=400, detail="parentId is required")
-    return await create_branch_checkpoint(cp.parentId, cp)
+    cp.username = username
+    return await create_branch_checkpoint(cp.parentId, cp, username)
 
 @router.post(
     "/checkpoints/{checkpoint_id}/messages",
@@ -77,7 +91,8 @@ async def branch_checkpoint(cp: Checkpoint):
 )
 async def add_messages(
     checkpoint_id: str,
-    batch: MessageInputBatch
+    batch: MessageInputBatch,
+    username: str = Depends(require_username),
 ):
     """
     请求体:
@@ -90,14 +105,17 @@ async def add_messages(
     返回: 保存后的 Message[] 列表
     """
     try:
-        saved = await add_messages_to_checkpoint(checkpoint_id, batch.messages)
+        saved = await add_messages_to_checkpoint(checkpoint_id, batch.messages, username)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     return saved
 @router.post("/checkpoints/generate", response_model=ApiResponse)
-async def generate_checkpoint_dot(msg: Message):
+async def generate_checkpoint_dot(
+    msg: Message,
+    username: str = Depends(require_username),
+):
 
-    history_raw = await get_messages(msg.id)
+    history_raw = await get_messages(msg.id, username=username)
 
     def _simplify_history(items):
 
@@ -128,7 +146,12 @@ async def generate_checkpoint_dot(msg: Message):
     milestones_ctx = {"done_prefix": [], "current": None, "after_current": []}
     try:
         db = _db
-        line_doc = await db.milestone_lines.find_one({"lineID": msg.lineId})
+        line_doc = await db.milestone_lines.find_one({
+            "$or": [
+                {"lineId": msg.lineId, "username": username},
+                {"lineID": msg.lineId, "username": username},
+            ]
+        })
         if line_doc:
             legend = line_doc.get("legend", []) or []
             ids= []
@@ -140,7 +163,7 @@ async def generate_checkpoint_dot(msg: Message):
             
             items_by_id = {
                 str(doc["_id"]): doc
-                async for doc in db.milestones.find({"_id": {"$in": ids}})
+                async for doc in db.milestones.find({"_id": {"$in": ids}, "username": username})
             }
             ordered = [items_by_id[str(_id)] for _id in ids if str(_id) in items_by_id]
             
@@ -232,7 +255,10 @@ async def generate_checkpoint_dot(msg: Message):
         })
 
 @router.post("/checkpoints/summary", status_code=204)
-async def summarize_checkpoint(req: CheckpointSummaryRequest):
+async def summarize_checkpoint(
+    req: CheckpointSummaryRequest,
+    username: str = Depends(require_username),
+):
     """
     输入: { "checkpointId": "<id>" }
     行为:
@@ -244,7 +270,7 @@ async def summarize_checkpoint(req: CheckpointSummaryRequest):
 
     checkpoint_id = req.checkpointId
     try:
-        msgs = await get_messages(checkpoint_id)
+        msgs = await get_messages(checkpoint_id, username=username)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"获取消息失败: {e}")
 
@@ -309,14 +335,18 @@ async def summarize_checkpoint(req: CheckpointSummaryRequest):
 
     db = _db
     try:
-        filt = {"_id": ObjectId(checkpoint_id)}
+        filt = {"_id": ObjectId(checkpoint_id), "username": username}
     except Exception:
-        filt = {"_id": checkpoint_id}
+        filt = {"_id": checkpoint_id, "username": username}
 
     res = await db.checkpoints.update_one(filt, {"$set": {"title": summary, "summary": intention}})
     if res.matched_count == 0:
         try:
-            alt = {"_id": checkpoint_id} if isinstance(filt["_id"], ObjectId) else {"_id": ObjectId(checkpoint_id)}
+            alt = (
+                {"_id": checkpoint_id, "username": username}
+                if isinstance(filt["_id"], ObjectId)
+                else {"_id": ObjectId(checkpoint_id), "username": username}
+            )
             await db.checkpoints.update_one(alt, {"$set": {"title": summary, "summary": intention}})
         except Exception:
             pass
@@ -328,17 +358,18 @@ async def summarize_checkpoint(req: CheckpointSummaryRequest):
     summary="获取 Checkpoint 的聚合消息",
     description="返回从根节点到当前 checkpoint 的所有消息，以及下一个 checkpoint 的预览消息（如果存在）"
 )
-async def get_checkpoint_aggregated_messages(checkpoint_id: str):
+async def get_checkpoint_aggregated_messages(
+    checkpoint_id: str,
+    username: str = Depends(require_username),
+):
     """
     获取 checkpoint 的聚合消息（包含所有祖先路径的消息 + preview）
     """
     try:
-        result = await get_aggregated_messages(checkpoint_id)
+        result = await get_aggregated_messages(checkpoint_id, username=username)
         return ApiResponse(success=True, data=result)
     except Exception as e:
         raise HTTPException(
             status_code=500,
             detail=f"Error fetching aggregated messages: {e}"
         )
-
-

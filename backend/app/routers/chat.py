@@ -1,7 +1,7 @@
 import json
 import httpx
 import requests
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse
 from datetime import datetime, timezone
 from bson import ObjectId
@@ -10,6 +10,7 @@ from ..schemas import ChatByLineRequest, Message, ApiResponse
 from ..crud import create_message, get_messages_by_checkpoint_id, get_messages
 from ..database import db as _db
 from app.config import settings
+from ..dependencies import require_username
 
 API_URL = settings.api_url
 API_KEY = settings.api_key
@@ -18,7 +19,10 @@ MODEL_ID = "gpt-5"
 router = APIRouter()
 
 @router.post("/chat/send")
-async def send_msg_stream(req: ChatByLineRequest):
+async def send_msg_stream(
+    req: ChatByLineRequest,
+    username: str = Depends(require_username),
+):
     """
     流式返回 AI 回复（SSE / text/event-stream）
     前端可用 fetch 流或 EventSource(仅GET)读取。
@@ -32,7 +36,7 @@ async def send_msg_stream(req: ChatByLineRequest):
                     """
 
     db = _db
-    line = await db.milestone_lines.find_one({"lineId": req.lineId})
+    line = await db.milestone_lines.find_one({"lineId": req.lineId, "username": username})
     if not line:
         raise HTTPException(status_code=404, detail=f"lineId '{req.lineId}' 不存在")
     legend = list(map(str, (line.get("legend") or [])))
@@ -45,7 +49,7 @@ async def send_msg_stream(req: ChatByLineRequest):
             oid = ObjectId(mid)
         except Exception:
             oid = mid
-        ms_doc = await db.milestones.find_one({"_id": oid})
+        ms_doc = await db.milestones.find_one({"_id": oid, "username": username})
         if not ms_doc:
             continue
         for cp in (ms_doc.get("checkpoints") or []):
@@ -54,7 +58,7 @@ async def send_msg_stream(req: ChatByLineRequest):
     history = []
     for cp_id in checkpoint_sequence:
         try:
-            msgs = await get_messages_by_checkpoint_id(cp_id)
+            msgs = await get_messages_by_checkpoint_id(cp_id, username=username)
         except Exception:
             msgs = []
         msgs = sorted(msgs, key=lambda m: m.get("timestamp") or "")
@@ -68,8 +72,9 @@ async def send_msg_stream(req: ChatByLineRequest):
         checkpointId=req.checkpointId,
         type="user",
         content=req.content,
-        timestamp=req.timestamp
-    ))
+        timestamp=req.timestamp,
+        username=username,
+    ), username=username)
 
     messages_payload = [{"role": "system", "content": SYSTEM_PROMPT}, *history,
                         {"role": "user", "content": f"{req.content}\n\n（请用 Markdown 回复）"}]
@@ -144,10 +149,11 @@ async def send_msg_stream(req: ChatByLineRequest):
                 checkpointId=req.checkpointId,
                 type="ai",
                 content=full_text,
-                timestamp=datetime.now(timezone.utc)
+                timestamp=datetime.now(timezone.utc),
+                username=username,
             )
             try:
-                await create_message(ai_msg)
+                await create_message(ai_msg, username=username)
                 # 在 end 里把 usage 一并返回给前端，便于展示或统计
                 yield f"event: end\ndata: {json.dumps({'saved': True, 'usage': last_usage}, ensure_ascii=False)}\n\n"
             except Exception as e:
@@ -167,6 +173,9 @@ async def send_msg_stream(req: ChatByLineRequest):
     )
 
 @router.get("/chat/history", response_model=ApiResponse)
-async def history(checkpointId: str):
-    msgs = await get_messages(checkpointId)
+async def history(
+    checkpointId: str,
+    username: str = Depends(require_username),
+):
+    msgs = await get_messages(checkpointId, username=username)
     return ApiResponse(success=True, data={"messages": msgs})

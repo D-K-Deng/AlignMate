@@ -20,6 +20,7 @@ class Message(BaseModel):
     type: str     
     content: str
     timestamp: datetime
+    username: Optional[str] = None
 
     class Config:
         validate_by_name = True
@@ -37,6 +38,7 @@ class Checkpoint(BaseModel):
     messages: List[str] = []  
     summary: Optional[str]
     lineId: Optional[str] = None
+    username: Optional[str] = None
 
     class Config:
         validate_by_name = True
@@ -50,6 +52,7 @@ class Milestone(BaseModel):
     timestamp: datetime
     type: Optional[str] = None
     lineId: Optional[str] = None
+    username: Optional[str] = None
 
     class Config:
         validate_by_name = True
@@ -102,4 +105,9 @@ class MilestoneGenerationRequest(BaseModel):
     
 class CheckpointSummaryRequest(BaseModel):
     checkpointId: str
+
+
+class UserLoginRequest(BaseModel):
+    username: str
+    pin: Optional[str] = None
     

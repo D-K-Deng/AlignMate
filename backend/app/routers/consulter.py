@@ -1,5 +1,5 @@
 import requests, json
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from datetime import datetime, timezone
 from typing import List
 from bson import ObjectId
@@ -15,6 +15,7 @@ from ..crud import create_message
 from ..database import settings
 from app.config import settings
 from ..database import db as _db
+from ..dependencies import require_username
 
 API_URL = settings.api_url
 API_KEY = settings.api_key
@@ -36,7 +37,10 @@ def _to_plain(o):
 
 
 @router.post("/consulter/intentions", response_model=ApiResponse)
-async def get_intentions(req: IntentionsRequest):
+async def get_intentions(
+    req: IntentionsRequest,
+    username: str = Depends(require_username),
+):
     db =_db
     payload = {
         "model": MODEL_ID,
@@ -69,6 +73,7 @@ async def get_intentions(req: IntentionsRequest):
             "ok": False,
             "reason": str(e),
             "request": _to_plain(req.model_dump()),
+            "username": username,
             "timestamp": datetime.now(timezone.utc),
         })
         raise HTTPException(status_code=500, detail=f"Intention API error: {e}")
@@ -89,6 +94,7 @@ async def get_intentions(req: IntentionsRequest):
         "request": _to_plain(req.model_dump()),
         "raw_output": content,
         "parsed": [s.model_dump() for s in suggestions],
+        "username": username,
         "timestamp": datetime.now(timezone.utc),
     })
     
@@ -96,7 +102,10 @@ async def get_intentions(req: IntentionsRequest):
 
 
 @router.post("/consulter/generate", response_model=ApiResponse)
-async def generate_expression(req: GenerateExpressionRequest):
+async def generate_expression(
+    req: GenerateExpressionRequest,
+    username: str = Depends(require_username),
+):
     db = _db
     system_msg = f"""你是表达生成助手，
 根据意图 {req.selectedIntentions} 和原始问题 “{req.originalQuestion}”，
@@ -130,6 +139,7 @@ async def generate_expression(req: GenerateExpressionRequest):
             "ok": False,
             "reason": str(e),
             "request": _to_plain(req.model_dump()),
+            "username": username,
             "timestamp": datetime.now(timezone.utc),
         })
         raise HTTPException(status_code=500, detail=f"Generate API error: {e}")
@@ -140,8 +150,9 @@ async def generate_expression(req: GenerateExpressionRequest):
         type="ai",
         content=expression,
         timestamp=datetime.now(timezone.utc),
+        username=username,
     )
-    await create_message(ai_msg)
+    await create_message(ai_msg, username=username)
     
     await db.consulter_logs.insert_one({
         "type": "generate",
@@ -150,6 +161,7 @@ async def generate_expression(req: GenerateExpressionRequest):
         "response": expression,
         "conversationId": conv_id,
         "linkedMessageId": getattr(ai_msg, "_id", None),  # 若 create_message 会回写 _id，可补上
+        "username": username,
         "timestamp": datetime.now(timezone.utc),
     })
 

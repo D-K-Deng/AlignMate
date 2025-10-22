@@ -3,6 +3,7 @@ export { chatService, ChatService } from './ChatService'
 export { consulterService, ConsulterService } from './ConsulterService'
 export { checkpointService, CheckpointService } from './CheckpointService'
 export { milestoneService, MilestoneService } from './MilestoneService'
+export { authService, AuthService } from './AuthService'
 export { apiClient, ApiClient } from './apiClient'
 
 // Import for internal use

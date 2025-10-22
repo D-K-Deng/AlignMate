@@ -16,6 +16,7 @@ import { calculateLayout, updateCheckpointPositions, calculateActiveCheckpoints 
 interface AppActions {
   // Initialization
   initializeApp: () => Promise<void>
+  resetState: () => void
   setTaskName: (name: string) => void
   
   // Message actions
@@ -128,6 +129,9 @@ const applyMilestoneAchievements = (
 export const useAppStore = create<AppState & AppActions>()(
   subscribeWithSelector((set, get) => ({
     ...initialState,
+    resetState: () => {
+      set({ ...initialState })
+    },
 
     getCurrentConsulter: () => {
       const state = get()

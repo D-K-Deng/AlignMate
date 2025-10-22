@@ -1,9 +1,10 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from typing import Any, Dict, List
 from bson import ObjectId
 from datetime import datetime
 from ..database import db as _db
 from ..schemas import ApiResponse
+from ..dependencies import require_username
 
 router = APIRouter()
 
@@ -19,7 +20,7 @@ def _to_plain(o):
     return o
 
 @router.get("/data/all", response_model=ApiResponse)
-async def dump_all_data():
+async def dump_all_data(username: str = Depends(require_username)):
     """
     返回数据库中所有核心集合的数据快照：
     - checkpoints
@@ -30,11 +31,11 @@ async def dump_all_data():
     """
     db = _db
     try:
-        checkpoints     = [doc async for doc in db.checkpoints.find({})]
-        messages        = [doc async for doc in db.messages.find({})]
-        milestone_lines = [doc async for doc in db.milestone_lines.find({})]
-        milestones      = [doc async for doc in db.milestones.find({})]
-        consulter_logs  = [doc async for doc in db.consulter_logs.find({}).sort("timestamp", -1)]
+        checkpoints     = [doc async for doc in db.checkpoints.find({"username": username})]
+        messages        = [doc async for doc in db.messages.find({"username": username})]
+        milestone_lines = [doc async for doc in db.milestone_lines.find({"username": username})]
+        milestones      = [doc async for doc in db.milestones.find({"username": username})]
+        consulter_logs  = [doc async for doc in db.consulter_logs.find({"username": username}).sort("timestamp", -1)]
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"DB read error: {e}")
 
