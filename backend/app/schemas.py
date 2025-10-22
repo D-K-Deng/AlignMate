@@ -36,6 +36,7 @@ class Checkpoint(BaseModel):
     position: Optional[dict] 
     messages: List[str] = []  
     summary: Optional[str]
+    lineId: Optional[str] = None
 
     class Config:
         validate_by_name = True
@@ -47,6 +48,8 @@ class Milestone(BaseModel):
     status: str              # "completed" | "in_progress" | "pending"
     checkpoints: List[str]
     timestamp: datetime
+    type: Optional[str] = None
+    lineId: Optional[str] = None
 
     class Config:
         validate_by_name = True
@@ -95,6 +98,7 @@ class MilestoneGenerationRequest(BaseModel):
     id: Optional[str] = None
     branch: bool = False
     checkpointId: Optional[str] = None
+    rootCheckpointId: Optional[str] = None
     
 class CheckpointSummaryRequest(BaseModel):
     checkpointId: str

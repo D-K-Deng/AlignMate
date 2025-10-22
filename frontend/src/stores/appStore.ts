@@ -94,6 +94,37 @@ const initialState: AppState = {
   taskName: 'Task Name'
 }
 
+const applyMilestoneAchievements = (
+  checkpoints: Record<string, Checkpoint>,
+  milestones: Record<string, Milestone>
+): Record<string, Checkpoint> => {
+  const updated: Record<string, Checkpoint> = {}
+
+  Object.entries(checkpoints).forEach(([checkpointId, checkpoint]) => {
+    updated[checkpointId] = {
+      ...checkpoint,
+      achievesMilestone: false
+    }
+  })
+
+  Object.values(milestones).forEach((milestone) => {
+    const isCompleted = String(milestone.status || '').toLowerCase() === 'completed'
+    if (!isCompleted) {
+      return
+    }
+    ;(milestone.checkpoints || []).forEach((cpId) => {
+      if (updated[cpId]) {
+        updated[cpId] = {
+          ...updated[cpId],
+          achievesMilestone: true
+        }
+      }
+    })
+  })
+
+  return updated
+}
+
 export const useAppStore = create<AppState & AppActions>()(
   subscribeWithSelector((set, get) => ({
     ...initialState,
@@ -264,27 +295,17 @@ export const useAppStore = create<AppState & AppActions>()(
               content.trim(),
               undefined, // No parent lineId for first milestone generation
               false, // Not a branch
-              conversationCheckpoint.id // Associate with conversation checkpoint
+              conversationCheckpoint.id, // Associate with conversation checkpoint
+              rootCheckpoint.id // Link project-start milestone to root checkpoint
             )
             
-            // Store lineId to conversation checkpoint
+            // Store lineId to checkpoints
             if (initialMilestoneResponse.id) {
               conversationCheckpoint.lineId = initialMilestoneResponse.id
+              rootCheckpoint.lineId = initialMilestoneResponse.id
             }
             
-            // Step 4: Create project start milestone (bind to root checkpoint as it should be)
-            const projectStartMilestone: Milestone = {
-              id: generateId(),
-              title: 'Project Launch',
-              description: 'Project officially started with clear objectives',
-              status: 'completed', // Mark as completed since we've started
-              checkpoints: [rootCheckpoint.id], // Bind to root checkpoint where project starts
-              timestamp: new Date(),
-              type: 'project-start', // Special type for sorting priority
-              lineId: initialMilestoneResponse.id || '1'
-            }
-            
-            // Step 5: Add checkpoints and initial milestone to frontend state first (batch update)
+            // Step 4: Add checkpoints to frontend state first (batch update)
             set((currentState) => ({
               checkpoints: {
                 ...currentState.checkpoints,
@@ -292,7 +313,6 @@ export const useAppStore = create<AppState & AppActions>()(
                   ...rootCheckpoint,
                   messages: [], // Root checkpoint has no messages
                   hasBranchAncestor: false,
-                  achievesMilestone: true, // Mark that root checkpoint achieves the project start milestone
                   lineId: initialMilestoneResponse.id || '1' // Hardcode lineId to match first conversation line
                 },
                 [conversationCheckpoint.id]: {
@@ -300,10 +320,6 @@ export const useAppStore = create<AppState & AppActions>()(
                   messages: [], // User message will be added in sendChatMessage callback
                   hasBranchAncestor: false
                 }
-              },
-              milestones: {
-                ...currentState.milestones,
-                [projectStartMilestone.id]: projectStartMilestone
               },
               currentCheckpointId: conversationCheckpoint.id,
               immediateMessages: currentState.immediateMessages.filter(m => m.type !== 'user') // Keep AI placeholder, remove user message
@@ -684,6 +700,11 @@ export const useAppStore = create<AppState & AppActions>()(
     },
 
     setCurrentCheckpoint: async (checkpointId) => {
+      const stateBeforeSwitch = get()
+      if (stateBeforeSwitch.isSendingMessage || stateBeforeSwitch.streamingMessageId) {
+        console.warn('Checkpoint switch blocked while message is being generated.')
+        return
+      }
       // Clear immediate messages when switching checkpoints
       set({ immediateMessages: [] })
 
@@ -755,9 +776,13 @@ export const useAppStore = create<AppState & AppActions>()(
         type: milestoneData.type || 'normal' // Default to normal type
       }
       
-      set((state) => ({
-        milestones: { ...state.milestones, [milestoneId]: milestone }
-      }))
+      set((state) => {
+        const milestones = { ...state.milestones, [milestoneId]: milestone }
+        return {
+          milestones,
+          checkpoints: applyMilestoneAchievements(state.checkpoints, milestones)
+        }
+      })
       get().saveToStorage()
     },
 
@@ -845,15 +870,23 @@ export const useAppStore = create<AppState & AppActions>()(
     },
 
     updateMilestone: (milestoneId, updates) => {
-      set((state) => ({
-        milestones: {
+      set((state) => {
+        const existing = state.milestones[milestoneId]
+        if (!existing) {
+          return state
+        }
+        const milestones = {
           ...state.milestones,
           [milestoneId]: {
-            ...state.milestones[milestoneId],
+            ...existing,
             ...updates
           }
         }
-      }))
+        return {
+          milestones,
+          checkpoints: applyMilestoneAchievements(state.checkpoints, milestones)
+        }
+      })
       get().saveToStorage()
     },
 
@@ -873,12 +906,17 @@ export const useAppStore = create<AppState & AppActions>()(
         }
       })
       
-      set((state) => ({
-        milestones: {
+      set((state) => {
+        const mergedMilestones = {
           ...state.milestones,
           ...milestonesRecord
         }
-      }))
+        const checkpointsWithFlags = applyMilestoneAchievements(state.checkpoints, mergedMilestones)
+        return {
+          milestones: mergedMilestones,
+          checkpoints: checkpointsWithFlags
+        }
+      })
       
       get().recalculateLayout()
       get().saveToStorage()
@@ -1197,12 +1235,13 @@ export const useAppStore = create<AppState & AppActions>()(
             // Only update content fields from backend
             title: backendCheckpoint?.title || frontendCheckpoint.title,
             summary: backendCheckpoint?.summary || frontendCheckpoint.summary,
-            description: backendCheckpoint?.description || frontendCheckpoint.description
+            description: backendCheckpoint?.description || frontendCheckpoint.description,
+            lineId: backendCheckpoint?.lineId || frontendCheckpoint.lineId
           }
         })
         
         set({ checkpoints: updatedCheckpoints })
-        console.log('✅ Checkpoint content synced successfully')
+        console.log('Checkpoint content synced successfully')
         
       } catch (error) {
         console.error('Failed to sync checkpoint content:', error)
@@ -1217,10 +1256,10 @@ export const useAppStore = create<AppState & AppActions>()(
         const state = get()
         const milestonesRecord: Record<string, Milestone> = {}
 
-        // Preserve frontend-created milestones (like Project Launch)
+        // Preserve frontend-only milestones that still live purely on the client
         Object.values(state.milestones).forEach(milestone => {
-          if (milestone.type === 'project-start' || milestone.id.startsWith('frontend-')) {
-            milestonesRecord[milestone.id] = milestone // Keep frontend milestone
+          if (milestone.id.startsWith('frontend-')) {
+            milestonesRecord[milestone.id] = milestone // Keep frontend-only milestones
           }
         })
 
@@ -1229,7 +1268,10 @@ export const useAppStore = create<AppState & AppActions>()(
           milestonesRecord[milestone.id] = milestone
         })
 
-        set({ milestones: milestonesRecord })
+        set((state) => ({
+          milestones: milestonesRecord,
+          checkpoints: applyMilestoneAchievements(state.checkpoints, milestonesRecord)
+        }))
         console.log('✅ Milestones synced with preservation')
 
       } catch (error) {
@@ -1319,7 +1361,15 @@ export const useAppStore = create<AppState & AppActions>()(
               }
             })
           }
-          set(migratedState)
+          const checkpointsWithFlags = applyMilestoneAchievements(
+            migratedState.checkpoints || {},
+            migratedState.milestones || {}
+          )
+
+          set({
+            ...migratedState,
+            checkpoints: checkpointsWithFlags
+          })
           // Recalculate layout after loading
           get().recalculateLayout()
 
@@ -1355,8 +1405,10 @@ export const useAppStore = create<AppState & AppActions>()(
               })
             : null
 
+          const checkpointsWithFlags = applyMilestoneAchievements(checkpointsRecord, milestonesRecord)
+
           set({
-            checkpoints: checkpointsRecord,
+            checkpoints: checkpointsWithFlags,
             milestones: milestonesRecord,
             currentCheckpointId: mostRecentCheckpointId // Set most recent checkpoint as current
           })

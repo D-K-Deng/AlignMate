@@ -299,7 +299,7 @@ export function MemoTree() {
                         ? 'bg-[#FFA726] border-[#FF9800] text-white'
                         : milestoneStatuses[milestone.id] === 'in_progress'
                         ? 'bg-white border-[#FFA726] text-[#FFA726]'
-                        : 'bg-white border-[#FFA726] text-[#FFA726]'
+                        : 'bg-white border-gray-300 text-gray-400'
                     }`}
                   >
                     {displayNumber}

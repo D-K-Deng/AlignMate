@@ -144,6 +144,10 @@ async def create_milestone(data: Dict[str, Any]) -> Dict[str, Any]:
         "checkpoints": data.get("checkpoints", []),
         "timestamp": datetime.now(timezone.utc),
     }
+    if "type" in data:
+        doc["type"] = data["type"]
+    if "lineId" in data:
+        doc["lineId"] = data["lineId"]
     res = await db.milestones.insert_one(doc)
     doc["_id"] = str(res.inserted_id)
     return doc

@@ -86,13 +86,15 @@ export class MilestoneService {
     messageContent: string, 
     lineId?: string, 
     isBranch: boolean = false,
-    checkpointId?: string
+    checkpointId?: string,
+    rootCheckpointId?: string
   ): Promise<GenerateMilestonesResponse> {
     const request = {
       msg: messageContent,
       id: lineId,        // Maps to backend's id parameter
       branch: isBranch,  // Maps to backend's branch parameter
-      checkpointId: checkpointId // Maps to backend's checkpointId parameter for auto-association
+      checkpointId: checkpointId, // Maps to backend's checkpointId parameter for auto-association
+      rootCheckpointId
     }
 
     try {
@@ -117,7 +119,8 @@ export class MilestoneService {
         status: rawMilestone.status,
         checkpoints: rawMilestone.checkpoints || [],
         timestamp: rawMilestone.timestamp,
-        lineId: rawMilestone.lineId
+        lineId: rawMilestone.lineId,
+        type: rawMilestone.type
       }))
 
       return { 

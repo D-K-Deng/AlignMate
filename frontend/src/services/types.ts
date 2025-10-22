@@ -91,6 +91,7 @@ export interface GenerateMilestonesRequest {
   id?: string // lineId for milestone line
   branch?: boolean // Whether this is a branch milestone generation
   checkpointId?: string // checkpointId for auto-association with in-progress milestones
+  rootCheckpointId?: string // root checkpoint id for project-start milestone
 }
 
 export interface GenerateMilestonesResponse {

@@ -186,7 +186,16 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
         ordered = [items_by_id[k] for k in legend if k in items_by_id]
         return line, ordered
 
-    async def _upsert_ms(title: str, desc: str, *, status: str, line_id: str, reuse: bool = True):
+    async def _upsert_ms(
+        title: str,
+        desc: str,
+        *,
+        status: str,
+        line_id: str,
+        reuse: bool = True,
+        ms_type: Optional[str] = None,
+        checkpoints: Optional[List[str]] = None
+    ):
         from bson import ObjectId as _OID
         def _to_oid(v):
             if isinstance(v, _OID):
@@ -205,14 +214,31 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
                 oid = existing["_id"]
 
         if not oid and reuse:
-            doc = await create_milestone({"title": title, "description": desc})
+            base_doc = {"title": title, "description": desc, "lineId": line_id}
+            if ms_type is not None:
+                base_doc["type"] = ms_type
+            doc = await create_milestone(base_doc)
             if doc and "_id" in doc:
                 oid = _to_oid(doc["_id"])
 
-        update_doc = {
-            "$set": {"status": status, "lineId": line_id, "title": title, "description": desc},
-            "$setOnInsert": {"checkpoints": []}
+        set_fields: Dict[str, Any] = {
+            "status": status,
+            "lineId": line_id,
+            "title": title,
+            "description": desc,
         }
+        if ms_type is not None:
+            set_fields["type"] = ms_type
+        if checkpoints is not None:
+            set_fields["checkpoints"] = [str(cp) for cp in checkpoints]
+
+        set_on_insert: Dict[str, Any] = {}
+        if checkpoints is None:
+            set_on_insert["checkpoints"] = []
+
+        update_doc: Dict[str, Any] = {"$set": set_fields}
+        if set_on_insert:
+            update_doc["$setOnInsert"] = set_on_insert
 
         if oid:
             await db.milestones.update_one({"_id": _to_oid(oid)}, update_doc, upsert=True)
@@ -239,7 +265,8 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
                 it.get("description", ""),
                 status=it.get("status", "pending"),
                 line_id=new_line_id,
-                reuse=False
+                reuse=False,
+                ms_type=it.get("type")
             )
             cps = [str(x) for x in (it.get("checkpoints") or [])]
             if cps:
@@ -252,12 +279,29 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
             {"$set": {"legend": legend_ids, "activeIndex": src_line.get("activeIndex", 0)}}
         )
 
+    async def _set_checkpoint_line(cp_id: Optional[str], line_id: str):
+        if not cp_id:
+            return
+        filters = []
+        try:
+            filters.append({"_id": ObjectId(cp_id)})
+        except Exception:
+            pass
+        filters.append({"_id": cp_id})
+        for filt in filters:
+            res = await db.checkpoints.update_one(filt, {"$set": {"lineId": line_id}})
+            if res.matched_count:
+                return
+
 
     from ..database import db as _db
     db = _db
 
     parent_line_id = None
     target_line_id = None
+    root_checkpoint_id = getattr(req, "rootCheckpointId", None)
+    if root_checkpoint_id:
+        root_checkpoint_id = str(root_checkpoint_id)
     if getattr(req, "branch", False):
         parent_line_id = getattr(req, "id", None)
         target_line_id = await _allocate_next_line_id(db)
@@ -276,8 +320,48 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
     if line_doc is None:
         raise HTTPException(status_code=500, detail="Milestone line doc not found or failed to create.")
 
+    await _set_checkpoint_line(root_checkpoint_id, target_line_id)
+    checkpoint_id_for_line = getattr(req, "checkpointId", None)
+    if checkpoint_id_for_line:
+        await _set_checkpoint_line(str(checkpoint_id_for_line), target_line_id)
+
+    project_launch = next((m for m in milestones if m.get("type") == "project-start"), None)
+    legend = line_doc.get("legend") or []
+    if not project_launch and not legend:
+        checkpoint_links: List[str] = []
+        if root_checkpoint_id:
+            checkpoint_links.append(root_checkpoint_id)
+        elif getattr(req, "checkpointId", None):
+            checkpoint_links.append(str(req.checkpointId))
+
+        project_launch = await _upsert_ms(
+            "Project Launch",
+            "Project officially started with clear objectives",
+            status="completed",
+            line_id=target_line_id,
+            reuse=False,
+            ms_type="project-start",
+            checkpoints=checkpoint_links
+        )
+
+        line_doc = await _ensure_line_doc(db, target_line_id, parent_line_id=parent_line_id)
+        legend = line_doc.get("legend") or []
+        launch_id = str(project_launch["_id"])
+        new_legend = [launch_id, *[item for item in legend if str(item) != launch_id]]
+        new_active_index = line_doc.get("activeIndex", 0)
+        if new_active_index >= len(new_legend):
+            new_active_index = 0 if len(new_legend) <= 1 else 1
+
+        await db.milestone_lines.update_one(
+            {"_id": line_doc["_id"]},
+            {"$set": {"legend": new_legend, "activeIndex": new_active_index}}
+        )
+        line_doc, milestones = await _fetch_line_with_milestones(db, target_line_id)
+
+    non_project_milestones = [m for m in milestones if m.get("type") != "project-start"]
+
     did_generate = False
-    if not milestones:
+    if not non_project_milestones:
         gen_messages = [
             {"role": "system", "content":
                 '你是一个里程碑生成助手。只输出如下 JSON：{"mode":"create","milestones":[{"title":"...","description":"..."}]}。不要输出多余文字/代码块。生成 3-6 个，标题简短，描述<=40字。'
@@ -289,15 +373,24 @@ async def generate_milestones(req: MilestoneGenerationRequest, request: Request)
             raise HTTPException(status_code=500, detail=f"AI JSON missing 'milestones': {result}")
 
         legend_ids: List[str] = []
+        launch = next((m for m in milestones if m.get("type") == "project-start"), None)
+        if launch:
+            legend_ids.append(str(launch["_id"]))
         for idx, ms in enumerate(result["milestones"]):
             fresh = await _upsert_ms(
                 (ms.get("title") or "").strip(),
                 (ms.get("description") or "").strip(),
                 status=("in_progress" if idx == 0 else "pending"),
-                line_id=target_line_id, reuse=True
+                line_id=target_line_id,
+                reuse=True,
+                ms_type=(ms.get("type") if isinstance(ms, dict) else None)
             )
             legend_ids.append(str(fresh["_id"]))
-        await db.milestone_lines.update_one({"_id": line_doc["_id"]}, {"$set": {"legend": legend_ids, "activeIndex": 0}})
+        active_index = 1 if len(legend_ids) > 1 else 0
+        await db.milestone_lines.update_one(
+            {"_id": line_doc["_id"]},
+            {"$set": {"legend": legend_ids, "activeIndex": active_index}}
+        )
         line_doc, milestones = await _fetch_line_with_milestones(db, target_line_id)
         did_generate = True
 

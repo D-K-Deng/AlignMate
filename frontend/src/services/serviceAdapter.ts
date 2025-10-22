@@ -299,12 +299,17 @@ export class ServiceAdapter {
     messageContent: string, 
     lineId?: string, 
     isBranch: boolean = false,
-    checkpointId?: string
+    checkpointId?: string,
+    rootCheckpointId?: string
   ): Promise<GenerateMilestonesResponse> {
     try {
-      serviceLogger.info('ServiceAdapter', 'generateMilestones', `Generating milestones from message content (lineId: ${lineId}, branch: ${isBranch}, checkpointId: ${checkpointId})`)
+      serviceLogger.info(
+        'ServiceAdapter',
+        'generateMilestones',
+        `Generating milestones from message content (lineId: ${lineId}, branch: ${isBranch}, checkpointId: ${checkpointId}, rootCheckpointId: ${rootCheckpointId})`
+      )
       
-      const response = await milestoneService.generateMilestones(messageContent, lineId, isBranch, checkpointId)
+      const response = await milestoneService.generateMilestones(messageContent, lineId, isBranch, checkpointId, rootCheckpointId)
       
       serviceLogger.info('ServiceAdapter', 'generateMilestones', `Generated ${response.milestones.length} milestones`)
       
