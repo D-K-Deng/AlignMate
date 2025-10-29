@@ -1,3 +1,4 @@
+from fastapi import status
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .database import db, settings
@@ -13,6 +14,29 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.get("/", status_code=status.HTTP_200_OK)
+async def root():
+    return {"status": "ok"}
+
+@app.get("/readiness", status_code=status.HTTP_200_OK)
+async def readiness():
+    try:
+        await db.command("ping")
+        return {
+            "status": "ready",
+            "mongo": "ok",
+            "time": datetime.utcnow().isoformat() + "Z"
+        }
+    except Exception as e:
+        return fastapi.responses.JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "status": "degraded",
+                "mongo": "error",
+                "error": str(e)[:200],
+                "time": datetime.utcnow().isoformat() + "Z"
+            }
+        )
 
 app.include_router(auth.router, prefix=settings.api_prefix)
 app.include_router(chat.router, prefix=settings.api_prefix)

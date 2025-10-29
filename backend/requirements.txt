@@ -1,5 +1,9 @@
 fastapi
 uvicorn[standard]
 motor
+pymongo>=4.9
 pydantic
+pydantic-settings
 python-dotenv
+httpx
+requests
