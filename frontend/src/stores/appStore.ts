@@ -68,6 +68,7 @@ interface AppActions {
   // Persistence
   saveToStorage: () => Promise<void>
   loadFromStorage: () => Promise<void>
+  toggleMilestonesVisibility: () => void
 }
 
 const initialConsulterState: ConsulterState = {
@@ -87,6 +88,7 @@ const initialState: AppState = {
   currentCheckpointId: null,
   checkpoints: {},
   milestones: {},
+  showMilestones: true,
   consulterStates: {},
   chatInput: '',
   isSendingMessage: false,
@@ -185,6 +187,11 @@ export const useAppStore = create<AppState & AppActions>()(
 
     setChatInput: (input) => {
       set({ chatInput: input })
+    },
+
+    toggleMilestonesVisibility: () => {
+      set((state) => ({ showMilestones: !state.showMilestones }))
+      get().saveToStorage()
     },
 
     setSendingMessage: (isSending) => {
@@ -1479,7 +1486,8 @@ useAppStore.subscribe(
     milestones: state.milestones,
     currentCheckpointId: state.currentCheckpointId,
     consulterStates: state.consulterStates,
-    taskName: state.taskName
+    taskName: state.taskName,
+    showMilestones: state.showMilestones
   }),
   (state, prevState) => {
     // Only save when actual data changes and not during saving process

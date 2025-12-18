@@ -80,6 +80,7 @@ export interface AppState {
   
   // Milestone state
   milestones: Record<string, Milestone>
+  showMilestones: boolean
   
   // Consulter state - now checkpoint-specific
   consulterStates: Record<string, ConsulterState>  // key: checkpointId, value: consulter state

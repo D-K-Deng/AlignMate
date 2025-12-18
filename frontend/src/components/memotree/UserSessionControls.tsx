@@ -9,7 +9,7 @@ export function UserSessionControls() {
   }));
 
   return (
-    <div className="absolute left-2 top-2 z-20 flex items-center gap-2 rounded-xl bg-grew/90 backdrop-blur-sm px-1.5 pb-1 shadow-md hover:shadow-lg transition-all">
+    <div className="absolute left-1/3 top-4 z-20 flex items-center gap-2 rounded-xl bg-grew/90 backdrop-blur-sm px-1.5 pb-1 shadow-md hover:shadow-lg transition-all">
       {username && (
         <span className="rounded-md bg-gray-50 px-2 py-1 text-gray-700 text-xs font-medium shadow-inner">
           👤: {username}

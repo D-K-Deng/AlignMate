@@ -42,6 +42,7 @@ export default function Home() {
       {/* Left panel: Chat interface with scrollable messages */}
       <div className="h-full">
         <ChatPanel />
+        <UserSessionControls />
       </div>
       
       {/* Middle panel: Checkpoint summary and consulter interface */}
@@ -60,7 +61,7 @@ export default function Home() {
       {/* Right panel: Interactive tree visualization */}
       <div className="h-full relative">
         <MemoTree />
-        <UserSessionControls />
+        
 
         {/* Backup toggle button */}
         {/* <button

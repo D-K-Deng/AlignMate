@@ -13,7 +13,9 @@ export function MemoTree() {
     currentCheckpointId,
     recalculateLayout,
     updateMilestonesFromGeneration,
-    syncMilestonesWithPreservation
+    syncMilestonesWithPreservation,
+    showMilestones,
+    toggleMilestonesVisibility
   } = useAppStore()
   const openMilestoneEditor = useMilestoneEditorStore((state) => state.openEditor)
 
@@ -110,39 +112,53 @@ export function MemoTree() {
   }, [milestones, currentCheckpointLineId])
 
   // Layout calculation - use filtered milestones
+  const displayMilestones = showMilestones ? filteredMilestones : []
+
   const { connections, milestonePositions, milestoneStatuses } = useMemo(() => {
     // Convert filtered milestones array back to record for calculateLayout
     const filteredMilestonesRecord: Record<string, any> = {}
-    filteredMilestones.forEach(milestone => {
+    displayMilestones.forEach(milestone => {
       filteredMilestonesRecord[milestone.id] = milestone
     })
     return calculateLayout(checkpoints, filteredMilestonesRecord)
-  }, [checkpoints, filteredMilestones])
+  }, [checkpoints, displayMilestones])
 
   return (
     <div className="w-full h-full bg-white border border-[#E6E6E6] rounded-[15px] shadow-[0_0_13.1px_-7px_rgba(0,0,0,0.25)] flex flex-col">
       {/* Header */}
       <div className="h-[40px] px-[24px] flex items-center justify-between text-[#4B4B4B] font-inter font-semibold text-[12px] border-b border-[#E6E6E6]">
         <span>MemoTree</span>
-        <button
-          className="text-[11px] font-medium text-[#4B4B4B] border border-gray-200 rounded-full px-3 py-1 hover:bg-gray-100 transition-colors"
-          onClick={() => {
-            if (!currentCheckpointLineId) {
-              console.warn('Select a checkpoint with milestones before editing.')
-              return
-            }
-            openMilestoneEditor({
-              lineId: currentCheckpointLineId,
-              trigger: 'active',
-              onApply: async (generated) => {
-                updateMilestonesFromGeneration(generated)
-                await syncMilestonesWithPreservation()
+        <div className="flex items-center gap-2 text-[11px] font-medium">
+          <button
+            className="border border-gray-200 rounded-full px-3 py-1 hover:bg-gray-100 transition-colors"
+            onClick={() => {
+              if (!currentCheckpointLineId) {
+                console.warn('Select a checkpoint with milestones before editing.')
+                return
               }
-            })
-          }}
-        >
-          Milestones editing
-        </button>
+              openMilestoneEditor({
+                lineId: currentCheckpointLineId,
+                trigger: 'active',
+                onApply: async (generated) => {
+                  updateMilestonesFromGeneration(generated)
+                  await syncMilestonesWithPreservation()
+                }
+              })
+            }}
+          >
+            Milestones editing
+          </button>
+          <button
+            className={`rounded-full px-3 py-1 border transition-colors ${
+              showMilestones
+                ? 'border-[#FFA726] text-[#FFA726] hover:bg-[#FFF5EA]'
+                : 'border-gray-200 text-gray-500 hover:bg-gray-100'
+            }`}
+            onClick={toggleMilestonesVisibility}
+          >
+            {showMilestones ? 'Hide' : 'Show'} milestones
+          </button>
+        </div>
       </div>
       {/* Pan/Zoom Canvas */}
       <div className="flex-1 p-4 overflow-auto relative" style={{ cursor: 'grab' }} onMouseDown={handleMouseDown}>
@@ -278,7 +294,7 @@ export function MemoTree() {
               )
             })}
             {/* Milestone line and nodes */}
-            {filteredMilestones.length > 0 && (
+            {showMilestones && displayMilestones.length > 0 && (
               <div
                 className="absolute left-[120px] top-0 w-[2px] bg-[#FFA726]"
                 style={{
@@ -292,12 +308,12 @@ export function MemoTree() {
               ></div>
             )}
             {/* Render milestones using dynamic positions and custom tooltip */}
-            {filteredMilestones.map((milestone, index) => {
+            {showMilestones && displayMilestones.map((milestone, index) => {
               const pos = milestonePositions[milestone.id] || { x: 200, y: 0 }
               
               // Calculate display number: Project Launch = 1, others start from 2
               const displayNumber = milestone.type === 'project-start' ? 1 : 
-                (filteredMilestones.filter((m, i) => i < index && m.type !== 'project-start').length + 2)
+                (displayMilestones.filter((m, i) => i < index && m.type !== 'project-start').length + 2)
               
               return (
                 <div
