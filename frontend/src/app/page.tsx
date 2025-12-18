@@ -8,6 +8,7 @@ import { MemoTree } from '@/components/memotree/MemoTree'
 import { UserSessionControls } from '@/components/memotree/UserSessionControls'
 import { StateBackup } from '@/components/backup'
 import { LoginScreen } from '@/components/auth/LoginScreen'
+import { MilestoneEditorModal } from '@/components/milestones/MilestoneEditorModal'
 import { useAppStore } from '@/stores/appStore'
 import { useAuthStore } from '@/stores/authStore'
 
@@ -89,6 +90,7 @@ export default function Home() {
           </div>
         </div>
       )}
+      <MilestoneEditorModal />
     </main>
   )
 }

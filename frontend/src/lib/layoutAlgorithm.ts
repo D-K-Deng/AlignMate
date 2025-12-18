@@ -166,11 +166,11 @@ export function calculateLayout(
     }
     
     const milestoneList = filteredMilestones.sort((a, b) => {
-      // Project start milestone always comes first
       if (a.type === 'project-start') return -1
       if (b.type === 'project-start') return 1
-      
-      // Other milestones sorted by timestamp
+      const orderA = typeof a.orderIndex === 'number' ? a.orderIndex : Number.MAX_SAFE_INTEGER
+      const orderB = typeof b.orderIndex === 'number' ? b.orderIndex : Number.MAX_SAFE_INTEGER
+      if (orderA !== orderB) return orderA - orderB
       return new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
     })
     

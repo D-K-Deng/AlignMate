@@ -106,6 +106,17 @@ class MilestoneGenerationRequest(BaseModel):
 class CheckpointSummaryRequest(BaseModel):
     checkpointId: str
 
+class MilestoneEditItem(BaseModel):
+    id: Optional[str] = Field(default=None, alias="_id")
+    title: str
+    description: Optional[str] = ""
+    type: Optional[str] = None
+
+class BulkEditMilestonesRequest(BaseModel):
+    lineId: str
+    items: List[MilestoneEditItem]
+    deleteIds: Optional[List[str]] = None
+
 
 class UserLoginRequest(BaseModel):
     username: str

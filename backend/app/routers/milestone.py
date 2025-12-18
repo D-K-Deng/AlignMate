@@ -2,7 +2,7 @@ import requests, json
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional, Tuple
-from ..schemas import ApiResponse, MilestoneGenerationRequest
+from ..schemas import ApiResponse, MilestoneGenerationRequest, BulkEditMilestonesRequest
 from ..crud import get_milestones, create_milestone
 from bson import ObjectId
 from datetime import datetime
@@ -15,6 +15,21 @@ API_KEY = settings.api_key
 MODEL_ID = "gpt-5-mini"
 
 router = APIRouter()
+
+def _to_plain(obj):
+    from bson import ObjectId as _OID
+    if isinstance(obj, _OID):
+        return str(obj)
+    if isinstance(obj, dict):
+        return {k: _to_plain(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_to_plain(x) for x in obj]
+    return obj
+
+def _annotate_order(ms_list: List[dict]) -> List[dict]:
+    for idx, ms in enumerate(ms_list or []):
+        ms["orderIndex"] = idx
+    return ms_list
 
 @router.get("/milestones", response_model=ApiResponse)
 async def list_milestones(
@@ -37,16 +52,6 @@ async def list_milestones(
 
     from ..database import db as _db
     db = _db
-
-    def _to_plain(obj):
-        from bson import ObjectId as _OID
-        if isinstance(obj, _OID):
-            return str(obj)
-        if isinstance(obj, dict):
-            return {k: _to_plain(v) for k, v in obj.items()}
-        if isinstance(obj, list):
-            return [_to_plain(x) for x in obj]
-        return obj
 
     async def _fetch_by_legend_order(legend: List[str]) -> List[dict]:
         from bson import ObjectId as _OID
@@ -84,7 +89,7 @@ async def list_milestones(
             return ApiResponse(success=True, data={"milestones": []})
         legend = line.get("legend") or []
         ms = await _fetch_by_legend_order(legend)
-        return ApiResponse(success=True, data={"milestones": _to_plain(ms)})
+        return ApiResponse(success=True, data={"milestones": _to_plain(_annotate_order(ms))})
 
     lines = [doc async for doc in db.milestone_lines.find({"username": username}, {"lineId": 1, "legend": 1})]
     if not lines:
@@ -98,7 +103,230 @@ async def list_milestones(
         part = await _fetch_by_legend_order(legend)
         all_ms.extend(part)
 
-    return ApiResponse(success=True, data={"milestones": _to_plain(all_ms)})
+    return ApiResponse(success=True, data={"milestones": _to_plain(_annotate_order(all_ms))})
+
+@router.put("/milestones/bulk-edit", response_model=ApiResponse)
+async def bulk_edit_milestones(
+    req: BulkEditMilestonesRequest,
+    username: str = Depends(require_username),
+):
+    """
+    批量编辑同一条 line 的 milestones：
+    - 仅允许修改/删除状态为 pending 或 in_progress 的里程碑；completed 不可改动。
+    - items 顺序即为新的 legend 顺序（project-start 若存在会自动置顶）。
+    - deleteIds 用于显式删除（仅 pending/in_progress）。
+    """
+    db = _db
+
+    def _as_oid(v):
+        try:
+            return ObjectId(v)
+        except Exception:
+            return v
+
+    async def _fetch_line_with_milestones(line_id: str):
+        line = await db.milestone_lines.find_one({"lineId": line_id, "username": username})
+        if not line:
+            return None, []
+        legend = line.get("legend", []) or []
+        if legend:
+            ids = [_as_oid(x) for x in legend]
+            items_by_id = {
+                str(doc["_id"]): doc
+                async for doc in db.milestones.find({"_id": {"$in": ids}, "username": username})
+            }
+            ordered = [items_by_id[k] for k in legend if k in items_by_id]
+            return line, ordered
+
+        cur = db.milestones.find({"lineId": line_id, "username": username}).sort("_id", 1)
+        ms = [doc async for doc in cur]
+        return line, ms
+
+    line_doc, milestones = await _fetch_line_with_milestones(req.lineId)
+    if not line_doc:
+        raise HTTPException(status_code=404, detail=f"Milestone line '{req.lineId}' not found.")
+
+    existing = {str(m["_id"]): m for m in milestones}
+    delete_ids = set([str(x) for x in (req.deleteIds or [])])
+
+    def _normalize_type(item):
+        t = item.type
+        if not t:
+            return "normal"
+        return t
+
+    existing_non_project = sum(1 for m in milestones if m.get("type") != "project-start")
+    delete_non_project = sum(
+        1 for mid in delete_ids
+        if (existing.get(mid) or {}).get("type") != "project-start"
+    )
+    new_non_project = sum(
+        1 for item in req.items
+        if not (item.id or getattr(item, "_id", None)) and _normalize_type(item) != "project-start"
+    )
+    expected_non_project = existing_non_project - delete_non_project + new_non_project
+    if expected_non_project <= 0:
+        raise HTTPException(status_code=400, detail="Cannot delete the last remaining milestone in this line.")
+
+    def _find_active_index(line_document, within):
+        cur_idx = next((i for i, m in enumerate(within) if m.get("status") == "in_progress"), None)
+        if cur_idx is None and isinstance(line_document.get("activeIndex"), int):
+            idx = line_document["activeIndex"]
+            if 0 <= idx < len(within):
+                cur_idx = idx
+        return cur_idx
+
+    original_active_idx = _find_active_index(line_doc, milestones)
+    original_active_checkpoints: Optional[List[str]] = None
+    original_active_id: Optional[str] = None
+    original_active_doc = None
+    if original_active_idx is not None and 0 <= original_active_idx < len(milestones):
+        original_active = milestones[original_active_idx]
+        if original_active:
+            original_active_id = str(original_active.get("_id"))
+            original_active_checkpoints = [str(cpid) for cpid in (original_active.get("checkpoints") or [])]
+            original_active_doc = original_active
+
+    # Guard: cannot delete completed / project-start
+    for del_id in list(delete_ids):
+        m = existing.get(del_id)
+        if not m:
+            continue
+        if m.get("status") == "completed" or m.get("type") == "project-start":
+            raise HTTPException(status_code=400, detail="Completed or project-start milestones cannot be deleted.")
+
+    # Process items in desired order
+    new_ids: List[str] = []
+
+    # Keep project-start always first if exists
+    project_start = next((m for m in milestones if m.get("type") == "project-start"), None)
+    if project_start:
+        new_ids.append(str(project_start["_id"]))
+
+    for item in req.items:
+        incoming_id = item.id or getattr(item, "_id", None)
+        if incoming_id:
+            incoming_id = str(incoming_id)
+            if incoming_id not in existing:
+                raise HTTPException(status_code=400, detail=f"Milestone '{incoming_id}' not found in line {req.lineId}.")
+
+            ms = existing[incoming_id]
+            if ms.get("type") == "project-start":
+                # Already added at top; skip edits
+                continue
+            if ms.get("status") == "completed":
+                raise HTTPException(status_code=400, detail="Completed milestones cannot be edited.")
+
+            update_fields: Dict[str, Any] = {
+                "title": item.title,
+                "description": item.description or ""
+            }
+            if item.type:
+                update_fields["type"] = item.type
+
+            await db.milestones.update_one(
+                {"_id": _as_oid(incoming_id), "username": username},
+                {"$set": update_fields}
+            )
+            new_ids.append(incoming_id)
+        else:
+            # Insert new milestone (default pending)
+            doc = await create_milestone({
+                "title": item.title,
+                "description": item.description or "",
+                "status": "pending",
+                "lineId": req.lineId,
+                "type": item.type or "normal",
+            }, username=username)
+            new_ids.append(str(doc["_id"]))
+
+    # Append remaining milestones that are not deleted and not already included, preserving original order
+    for m in milestones:
+        mid = str(m["_id"])
+        if mid in delete_ids:
+            continue
+        if mid in new_ids:
+            continue
+        new_ids.append(mid)
+
+    # Perform deletions (pending/in_progress only)
+    if delete_ids:
+        await db.milestones.delete_many({
+            "_id": {"$in": [_as_oid(x) for x in delete_ids]},
+            "username": username
+        })
+
+    # Update legend and activeIndex
+    await db.milestone_lines.update_one(
+        {"_id": line_doc["_id"], "username": username},
+        {"$set": {"legend": new_ids}}
+    )
+
+    # Re-fetch ordered milestones to return
+    line_doc, refreshed = await _fetch_line_with_milestones(req.lineId)
+
+    def _select_active_index() -> Optional[int]:
+        if not refreshed:
+            return None
+        raw_idx = line_doc.get("activeIndex")
+        if isinstance(raw_idx, int):
+            if raw_idx < 0:
+                raw_idx = 0
+            if raw_idx >= len(refreshed):
+                raw_idx = len(refreshed) - 1
+        else:
+            raw_idx = None
+        if raw_idx is not None:
+            candidate = refreshed[raw_idx]
+            if candidate.get("type") == "project-start" or candidate.get("status") == "completed":
+                raw_idx = None
+        if raw_idx is None:
+            raw_idx = next(
+                (i for i, m in enumerate(refreshed) if m.get("type") != "project-start" and m.get("status") in ("pending", "in_progress")),
+                None
+            )
+        return raw_idx
+
+    active_idx = _select_active_index()
+    new_active_id: Optional[str] = None
+    if active_idx is not None and active_idx < len(refreshed):
+        new_active_id = str(refreshed[active_idx].get("_id"))
+
+    if active_idx is not None:
+        for idx, ms in enumerate(refreshed):
+            if ms.get("type") == "project-start":
+                continue
+            if ms.get("status") == "completed":
+                continue
+            desired = "in_progress" if idx == active_idx else "pending"
+            if ms.get("status") != desired:
+                await db.milestones.update_one({"_id": ms["_id"], "username": username}, {"$set": {"status": desired}})
+                ms["status"] = desired
+
+        if original_active_checkpoints and new_active_id and original_active_id != new_active_id:
+            target_ms = refreshed[active_idx]
+            current_cps = target_ms.get("checkpoints") or []
+            if not current_cps:
+                await db.milestones.update_one(
+                    {"_id": target_ms["_id"], "username": username},
+                    {"$set": {"checkpoints": original_active_checkpoints}}
+                )
+                target_ms["checkpoints"] = list(original_active_checkpoints)
+                if original_active_doc:
+                    await db.milestones.update_one(
+                        {"_id": original_active_doc["_id"], "username": username},
+                        {"$set": {"checkpoints": []}}
+                    )
+                    original_active_doc["checkpoints"] = []
+    else:
+        active_idx = len(refreshed)
+
+    await db.milestone_lines.update_one(
+        {"_id": line_doc["_id"], "username": username},
+        {"$set": {"activeIndex": active_idx}}
+    )
+
+    return ApiResponse(success=True, data={"id": req.lineId, "milestones": _to_plain(_annotate_order(refreshed))})
 
 @router.post("/milestones/generate", response_model=ApiResponse)
 async def generate_milestones(
@@ -438,7 +666,7 @@ async def generate_milestones(
                     break
         return ApiResponse(success=True, data={
             "id": target_line_id,
-            "milestones": _to_plain(milestones),
+            "milestones": _to_plain(_annotate_order(milestones)),
             "currentInProgress": _to_plain(cur_ms)
         })
 
@@ -582,6 +810,6 @@ async def generate_milestones(
 
     return ApiResponse(success=True, data={
         "id": target_line_id,
-        "milestones": _to_plain(milestones),
+        "milestones": _to_plain(_annotate_order(milestones)),
         "currentInProgress": _to_plain(cur_ms)
     })

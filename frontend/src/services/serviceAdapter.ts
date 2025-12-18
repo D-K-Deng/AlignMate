@@ -6,7 +6,7 @@ import { consulterService } from './ConsulterService'
 import { checkpointService } from './CheckpointService'
 import { milestoneService } from './MilestoneService'
 import { serviceLogger } from './logger'
-import { ServiceException, GenerateMilestonesResponse } from './types'
+import { ServiceException, GenerateMilestonesResponse, BulkEditMilestonesRequest, BulkEditMilestonesResponse } from './types'
 
 export class ServiceAdapter {
   /**
@@ -316,6 +316,21 @@ export class ServiceAdapter {
       return response
     } catch (error) {
       serviceLogger.error('ServiceAdapter', 'generateMilestones', 'Failed to generate milestones', error as Error)
+      throw error
+    }
+  }
+
+  /**
+   * Bulk edit milestones for the given line
+   */
+  async editMilestones(request: BulkEditMilestonesRequest): Promise<BulkEditMilestonesResponse> {
+    try {
+      serviceLogger.info('ServiceAdapter', 'editMilestones', `Editing milestones for line ${request.lineId}`)
+      const response = await milestoneService.bulkEditMilestones(request)
+      serviceLogger.info('ServiceAdapter', 'editMilestones', `Edited milestones count: ${response.milestones.length}`)
+      return response
+    } catch (error) {
+      serviceLogger.error('ServiceAdapter', 'editMilestones', 'Failed to edit milestones', error as Error)
       throw error
     }
   }

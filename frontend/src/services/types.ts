@@ -105,8 +105,25 @@ export interface GenerateMilestonesResponse {
     timestamp?: string
     type?: string
     lineId?: string
+    orderIndex?: number
   }>
   currentInProgress?: any // Current in-progress milestone
+}
+
+export interface BulkEditMilestonesRequest {
+  lineId: string
+  items: Array<{
+    _id?: string
+    title: string
+    description?: string
+    type?: string
+  }>
+  deleteIds?: string[]
+}
+
+export interface BulkEditMilestonesResponse {
+  id: string
+  milestones: GenerateMilestonesResponse['milestones']
 }
 
 // ===== Error Types =====

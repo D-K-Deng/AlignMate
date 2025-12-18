@@ -10,6 +10,7 @@ import {
   ConsulterConversation
 } from '@/types'
 import { storageManager } from '@/lib/storage'
+import { useMilestoneEditorStore } from './milestoneEditorStore'
 import { generateId } from '@/lib/utils'
 import { calculateLayout, updateCheckpointPositions, calculateActiveCheckpoints } from '@/lib/layoutAlgorithm'
 
@@ -43,7 +44,7 @@ interface AppActions {
   // Milestone actions
   createMilestone: (milestone: Omit<Milestone, 'id' | 'timestamp'>) => void
   updateMilestone: (milestoneId: string, updates: Partial<Milestone>) => void
-  updateMilestonesFromGeneration: (generatedMilestones: Array<{ _id: string; title: string; description: string; status?: string; checkpoints?: string[]; timestamp?: string; type?: string; lineId?: string }>) => void
+  updateMilestonesFromGeneration: (generatedMilestones: Array<{ _id: string; title: string; description: string; status?: string; checkpoints?: string[]; timestamp?: string; type?: string; lineId?: string; orderIndex?: number }>) => void
   
   // Consulter actions  
   getCurrentConsulter: () => ConsulterState  // getter for current consulter state
@@ -127,7 +128,27 @@ const applyMilestoneAchievements = (
 }
 
 export const useAppStore = create<AppState & AppActions>()(
-  subscribeWithSelector((set, get) => ({
+  subscribeWithSelector((set, get) => {
+    const promptMilestoneEditor = (
+      lineId?: string,
+      generated?: Array<{ _id: string; title: string; description: string; status?: string; type?: string }>
+    ) => {
+      if (!lineId || !generated || generated.length === 0) {
+        return
+      }
+      const { openEditor } = useMilestoneEditorStore.getState()
+      openEditor({
+        lineId,
+        trigger: 'passive',
+        initialMilestones: generated,
+        onApply: async (updated) => {
+          get().updateMilestonesFromGeneration(updated)
+          await get().syncMilestonesWithPreservation()
+        }
+      })
+    }
+
+    return {
     ...initialState,
     resetState: () => {
       set({ ...initialState })
@@ -331,6 +352,7 @@ export const useAppStore = create<AppState & AppActions>()(
             
             // Then update generated milestones to store (this will merge with existing milestones)
             get().updateMilestonesFromGeneration(initialMilestoneResponse.milestones)
+            promptMilestoneEditor(initialMilestoneResponse.id, initialMilestoneResponse.milestones)
 
             // Step 5: Move AI placeholder from immediateMessages to checkpoint
             // (AI placeholder was already created in sendMessage for instant typing indicator)
@@ -469,6 +491,7 @@ export const useAppStore = create<AppState & AppActions>()(
           }
           
           get().updateMilestonesFromGeneration(milestoneResponse.milestones)
+          promptMilestoneEditor(milestoneResponse.id, milestoneResponse.milestones)
         } catch (error) {
           console.warn('Failed to generate milestones after checkpoint creation:', error)
         }
@@ -683,6 +706,7 @@ export const useAppStore = create<AppState & AppActions>()(
           
           // Update milestones
           get().updateMilestonesFromGeneration(milestoneResponse.milestones)
+          promptMilestoneEditor(milestoneResponse.id, milestoneResponse.milestones)
         } catch (error) {
           console.warn('Failed to generate milestones for branch checkpoint:', error)
           // Continue without failing the branch checkpoint creation
@@ -777,7 +801,8 @@ export const useAppStore = create<AppState & AppActions>()(
         ...milestoneData,
         id: milestoneId,
         timestamp: new Date(),
-        type: milestoneData.type || 'normal' // Default to normal type
+        type: milestoneData.type || 'normal', // Default to normal type
+        orderIndex: milestoneData.orderIndex ?? Object.keys(get().milestones).length
       }
       
       set((state) => {
@@ -894,10 +919,15 @@ export const useAppStore = create<AppState & AppActions>()(
       get().saveToStorage()
     },
 
-    updateMilestonesFromGeneration: (generatedMilestones: Array<{ _id: string; title: string; description: string; status?: string; checkpoints?: string[]; timestamp?: string; type?: string; lineId?: string }>) => {
+    updateMilestonesFromGeneration: (generatedMilestones: Array<{ _id: string; title: string; description: string; status?: string; checkpoints?: string[]; timestamp?: string; type?: string; lineId?: string; orderIndex?: number }>) => {
       const milestonesRecord: Record<string, Milestone> = {}
+      const targetLineIds = new Set<string>()
       
-      generatedMilestones.forEach(generated => {
+      generatedMilestones.forEach((generated, index) => {
+        const resolvedOrderIndex = typeof generated.orderIndex === 'number' ? generated.orderIndex : index
+        if (generated.lineId) {
+          targetLineIds.add(generated.lineId)
+        }
         milestonesRecord[generated._id] = {
           id: generated._id,
           title: generated.title,
@@ -906,13 +936,23 @@ export const useAppStore = create<AppState & AppActions>()(
           checkpoints: generated.checkpoints || [], // Note: backend returns empty array, kept for type compatibility
           timestamp: generated.timestamp ? new Date(generated.timestamp) : new Date(),
           type: (generated.type as 'project-start' | 'normal') || 'normal', // Use backend type or default to normal
-          lineId: generated.lineId // Handle lineId field returned by backend
+          lineId: generated.lineId, // Handle lineId field returned by backend
+          orderIndex: resolvedOrderIndex
         }
       })
       
       set((state) => {
+        const remainingMilestones: Record<string, Milestone> = { ...state.milestones }
+        if (targetLineIds.size > 0) {
+          Object.keys(remainingMilestones).forEach(id => {
+            const existing = remainingMilestones[id]
+            if (existing.lineId && targetLineIds.has(existing.lineId) && !milestonesRecord[id]) {
+              delete remainingMilestones[id]
+            }
+          })
+        }
         const mergedMilestones = {
-          ...state.milestones,
+          ...remainingMilestones,
           ...milestonesRecord
         }
         const checkpointsWithFlags = applyMilestoneAchievements(state.checkpoints, mergedMilestones)
@@ -1426,8 +1466,9 @@ export const useAppStore = create<AppState & AppActions>()(
         console.error('Failed to load state from storage:', error)
       }
     }
-  }))
-)
+  }
+  }
+))
 
 // Auto-save on state changes (selective fields to avoid infinite recursion)
 let isAutoSaving = false

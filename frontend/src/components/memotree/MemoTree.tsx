@@ -1,6 +1,7 @@
 'use client'
 
 import { useAppStore } from '@/stores/appStore'
+import { useMilestoneEditorStore } from '@/stores/milestoneEditorStore'
 import { useMemo, useEffect, useState, useRef } from 'react'
 import { calculateLayout } from '@/lib/layoutAlgorithm'
 
@@ -10,8 +11,11 @@ export function MemoTree() {
     milestones,
     setCurrentCheckpoint,
     currentCheckpointId,
-    recalculateLayout
+    recalculateLayout,
+    updateMilestonesFromGeneration,
+    syncMilestonesWithPreservation
   } = useAppStore()
+  const openMilestoneEditor = useMilestoneEditorStore((state) => state.openEditor)
 
   // Pan state
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -71,18 +75,22 @@ export function MemoTree() {
     return null
   }, [checkpoints, currentCheckpointId])
   
-  // Filter milestones by current lineId and sort by timestamp
+  const compareMilestoneOrder = (a: any, b: any) => {
+    if (a.type === 'project-start') return -1
+    if (b.type === 'project-start') return 1
+    const orderA = typeof a.orderIndex === 'number' ? a.orderIndex : Number.MAX_SAFE_INTEGER
+    const orderB = typeof b.orderIndex === 'number' ? b.orderIndex : Number.MAX_SAFE_INTEGER
+    if (orderA !== orderB) return orderA - orderB
+    return new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+  }
+
+  // Filter milestones by current lineId and sort by assigned order
   const filteredMilestones = useMemo(() => {
     const allMilestones = Object.values(milestones)
     
     if (!currentCheckpointLineId) {
       // No lineId found: show all milestones for backward compatibility
-      return allMilestones.sort((a, b) => {
-        // Project Launch always first
-        if (a.type === 'project-start') return -1
-        if (b.type === 'project-start') return 1
-        return new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-      })
+      return allMilestones.sort(compareMilestoneOrder)
     }
     
     // Show Project Launch + milestones from current lineId
@@ -95,20 +103,10 @@ export function MemoTree() {
     const nonProjectStartMilestones = relevantMilestones.filter(m => m.type !== 'project-start')
     if (nonProjectStartMilestones.length === 0 && allMilestones.length > 1) {
       console.warn('MemoTree: No milestones found for current lineId, falling back to show all milestones')
-      return allMilestones.sort((a, b) => {
-        // Project Launch always first
-        if (a.type === 'project-start') return -1
-        if (b.type === 'project-start') return 1
-        return new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-      })
+      return allMilestones.sort(compareMilestoneOrder)
     }
     
-    return relevantMilestones.sort((a, b) => {
-      // Project Launch always first
-      if (a.type === 'project-start') return -1
-      if (b.type === 'project-start') return 1
-      return new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-    })
+    return relevantMilestones.sort(compareMilestoneOrder)
   }, [milestones, currentCheckpointLineId])
 
   // Layout calculation - use filtered milestones
@@ -124,8 +122,27 @@ export function MemoTree() {
   return (
     <div className="w-full h-full bg-white border border-[#E6E6E6] rounded-[15px] shadow-[0_0_13.1px_-7px_rgba(0,0,0,0.25)] flex flex-col">
       {/* Header */}
-      <div className="h-[40px] px-[24px] flex items-center text-[#4B4B4B] font-inter font-semibold text-[12px] border-b border-[#E6E6E6]">
-        MemoTree
+      <div className="h-[40px] px-[24px] flex items-center justify-between text-[#4B4B4B] font-inter font-semibold text-[12px] border-b border-[#E6E6E6]">
+        <span>MemoTree</span>
+        <button
+          className="text-[11px] font-medium text-[#4B4B4B] border border-gray-200 rounded-full px-3 py-1 hover:bg-gray-100 transition-colors"
+          onClick={() => {
+            if (!currentCheckpointLineId) {
+              console.warn('Select a checkpoint with milestones before editing.')
+              return
+            }
+            openMilestoneEditor({
+              lineId: currentCheckpointLineId,
+              trigger: 'active',
+              onApply: async (generated) => {
+                updateMilestonesFromGeneration(generated)
+                await syncMilestonesWithPreservation()
+              }
+            })
+          }}
+        >
+          Milestones editing
+        </button>
       </div>
       {/* Pan/Zoom Canvas */}
       <div className="flex-1 p-4 overflow-auto relative" style={{ cursor: 'grab' }} onMouseDown={handleMouseDown}>

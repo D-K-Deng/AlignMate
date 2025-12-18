@@ -41,6 +41,7 @@ export interface Milestone {
   timestamp: Date
   type?: 'project-start' | 'normal' // Type to control sorting order
   lineId?: string // New: backend lineId field for milestone line management
+  orderIndex?: number // Preserves backend legend order for consistent rendering
 }
 
 export interface IntentionSuggestion {

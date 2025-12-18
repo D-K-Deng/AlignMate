@@ -4,6 +4,8 @@ import {
   GetMilestonesRequest,
   GenerateMilestonesRequest,
   GenerateMilestonesResponse,
+  BulkEditMilestonesRequest,
+  BulkEditMilestonesResponse,
   ServiceException 
 } from './types'
 
@@ -30,11 +32,12 @@ export class MilestoneService {
       const rawMilestones = response.data.milestones || []
       
       // Map _id to id and convert timestamp, handle lineId
-      const milestones: Milestone[] = rawMilestones.map((rawMilestone: any) => ({
+      const milestones: Milestone[] = rawMilestones.map((rawMilestone: any, index: number) => ({
         ...rawMilestone,
         id: rawMilestone._id || rawMilestone.id,
         timestamp: new Date(rawMilestone.timestamp),
         lineId: rawMilestone.lineId, // Handle the new lineId field
+        orderIndex: typeof rawMilestone.orderIndex === 'number' ? rawMilestone.orderIndex : index,
         _id: undefined // Remove _id field
       }))
       
@@ -112,7 +115,7 @@ export class MilestoneService {
       // Frontend preserves complete milestone data and lineId
       const responseData = response.data || {}
       const rawMilestones = responseData.milestones || []
-      const completeMilestones = rawMilestones.map((rawMilestone: any) => ({
+      const completeMilestones = rawMilestones.map((rawMilestone: any, index: number) => ({
         _id: rawMilestone._id,
         title: rawMilestone.title,
         description: rawMilestone.description,
@@ -120,7 +123,8 @@ export class MilestoneService {
         checkpoints: rawMilestone.checkpoints || [],
         timestamp: rawMilestone.timestamp,
         lineId: rawMilestone.lineId,
-        type: rawMilestone.type
+        type: rawMilestone.type,
+        orderIndex: typeof rawMilestone.orderIndex === 'number' ? rawMilestone.orderIndex : index
       }))
 
       return { 
@@ -134,6 +138,58 @@ export class MilestoneService {
     }
   }
 
+  /**
+   * Bulk edit milestones for a specific line (reorder, edit, insert, delete)
+   */
+  async bulkEditMilestones(
+    request: BulkEditMilestonesRequest
+  ): Promise<BulkEditMilestonesResponse> {
+    try {
+      if (apiClient.isMockMode()) {
+        // Mock: return current milestones for the line without changes
+        const mock = await this.mockGetMilestones({ lineId: request.lineId })
+        const items = mock.map(milestone => ({
+          _id: milestone.id,
+          title: milestone.title,
+          description: milestone.description,
+          status: milestone.status,
+          checkpoints: milestone.checkpoints,
+          timestamp: milestone.timestamp.toISOString(),
+          type: milestone.type,
+          lineId: milestone.lineId
+        }))
+        return { id: request.lineId, milestones: items }
+      }
+
+      const response = await apiClient.put<any>('/milestones/bulk-edit', request)
+
+      if (!response.success) {
+        throw new ServiceException('BULK_EDIT_MILESTONES_FAILED', response.message || 'Failed to edit milestones')
+      }
+
+      const payload = response.data || {}
+      const rawMilestones = payload.milestones || []
+
+      return {
+        id: payload.id,
+        milestones: rawMilestones.map((rawMilestone: any, index: number) => ({
+          _id: rawMilestone._id,
+          title: rawMilestone.title,
+          description: rawMilestone.description,
+          status: rawMilestone.status,
+          checkpoints: rawMilestone.checkpoints || [],
+          timestamp: rawMilestone.timestamp,
+          type: rawMilestone.type,
+          lineId: rawMilestone.lineId,
+          orderIndex: typeof rawMilestone.orderIndex === 'number' ? rawMilestone.orderIndex : index
+        }))
+      }
+    } catch (error) {
+      console.error('MilestoneService.bulkEditMilestones error:', error)
+      throw error
+    }
+  }
+
   // ===== MOCK IMPLEMENTATIONS =====
 
   private async mockGetMilestones(_request: { lineId?: string }): Promise<Milestone[]> {
@@ -142,7 +198,10 @@ export class MilestoneService {
 
     // Use existing sample data
     const { sampleMilestones } = await import('@/lib/sampleData')
-    return Object.values(sampleMilestones)
+    return Object.values(sampleMilestones).map((milestone, index) => ({
+      ...milestone,
+      orderIndex: index
+    }))
   }
 
 
@@ -169,13 +228,14 @@ export class MilestoneService {
 
     // Use existing sample data - simulate backend returning generated milestones
     const { sampleMilestones } = await import('@/lib/sampleData')
-    const milestones = Object.values(sampleMilestones).map(milestone => ({
+    const milestones = Object.values(sampleMilestones).map((milestone, index) => ({
       _id: milestone.id,
       title: milestone.title,
       description: milestone.description,
       status: milestone.status,
       checkpoints: milestone.checkpoints,
-      timestamp: milestone.timestamp.toISOString()
+      timestamp: milestone.timestamp.toISOString(),
+      orderIndex: index
     }))
 
     return { milestones }
