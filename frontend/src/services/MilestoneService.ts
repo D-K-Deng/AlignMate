@@ -6,6 +6,10 @@ import {
   GenerateMilestonesResponse,
   BulkEditMilestonesRequest,
   BulkEditMilestonesResponse,
+  AiSuggestedApplyRequest,
+  AiSuggestedApplyResponse,
+  AiSuggestedCancelRequest,
+  AiSuggestedCancelResponse,
   ServiceException 
 } from './types'
 
@@ -130,7 +134,9 @@ export class MilestoneService {
       return { 
         id: responseData.id, // lineId from backend
         milestones: completeMilestones,
-        currentInProgress: responseData.currentInProgress
+        currentInProgress: responseData.currentInProgress,
+        draftId: responseData.draftId,
+        draftState: responseData.draftState
       }
     } catch (error) {
       console.error('MilestoneService.generateMilestones error:', error)
@@ -186,6 +192,65 @@ export class MilestoneService {
       }
     } catch (error) {
       console.error('MilestoneService.bulkEditMilestones error:', error)
+      throw error
+    }
+  }
+
+  /**
+   * Apply AI-suggested milestone draft
+   */
+  async applyAiSuggested(
+    request: AiSuggestedApplyRequest
+  ): Promise<AiSuggestedApplyResponse> {
+    try {
+      const response = await apiClient.post<any>('/milestones/ai-suggested/apply', request)
+
+      if (!response.success) {
+        throw new ServiceException('APPLY_AI_SUGGESTED_FAILED', response.message || 'Failed to apply AI suggested milestones')
+      }
+
+      const responseData = response.data || {}
+      const rawMilestones = responseData.milestones || []
+      const completeMilestones = rawMilestones.map((rawMilestone: any, index: number) => ({
+        _id: rawMilestone._id,
+        title: rawMilestone.title,
+        description: rawMilestone.description,
+        status: rawMilestone.status,
+        checkpoints: rawMilestone.checkpoints || [],
+        timestamp: rawMilestone.timestamp,
+        lineId: rawMilestone.lineId,
+        type: rawMilestone.type,
+        orderIndex: typeof rawMilestone.orderIndex === 'number' ? rawMilestone.orderIndex : index
+      }))
+
+      return {
+        id: responseData.id,
+        milestones: completeMilestones,
+        draftId: responseData.draftId,
+        draftState: responseData.draftState
+      }
+    } catch (error) {
+      console.error('MilestoneService.applyAiSuggested error:', error)
+      throw error
+    }
+  }
+
+  /**
+   * Cancel AI-suggested milestone draft
+   */
+  async cancelAiSuggested(
+    request: AiSuggestedCancelRequest
+  ): Promise<AiSuggestedCancelResponse> {
+    try {
+      const response = await apiClient.post<any>('/milestones/ai-suggested/cancel', request)
+
+      if (!response.success) {
+        throw new ServiceException('CANCEL_AI_SUGGESTED_FAILED', response.message || 'Failed to cancel AI suggested milestones')
+      }
+
+      return response.data
+    } catch (error) {
+      console.error('MilestoneService.cancelAiSuggested error:', error)
       throw error
     }
   }

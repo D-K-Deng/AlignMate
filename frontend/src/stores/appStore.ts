@@ -133,7 +133,8 @@ export const useAppStore = create<AppState & AppActions>()(
   subscribeWithSelector((set, get) => {
     const promptMilestoneEditor = (
       lineId?: string,
-      generated?: Array<{ _id: string; title: string; description: string; status?: string; type?: string }>
+      generated?: Array<{ _id: string; title: string; description: string; status?: string; type?: string }>,
+      draftId?: string
     ) => {
       if (!lineId || !generated || generated.length === 0) {
         return
@@ -142,9 +143,10 @@ export const useAppStore = create<AppState & AppActions>()(
       openEditor({
         lineId,
         trigger: 'passive',
+        draftId,
         initialMilestones: generated,
-        onApply: async (updated) => {
-          get().updateMilestonesFromGeneration(updated)
+        onApply: async (response) => {
+          get().updateMilestonesFromGeneration(response.milestones)
           await get().syncMilestonesWithPreservation()
         }
       })
@@ -357,9 +359,12 @@ export const useAppStore = create<AppState & AppActions>()(
               immediateMessages: currentState.immediateMessages.filter(m => m.type !== 'user') // Keep AI placeholder, remove user message
             }))
             
-            // Then update generated milestones to store (this will merge with existing milestones)
-            get().updateMilestonesFromGeneration(initialMilestoneResponse.milestones)
-            promptMilestoneEditor(initialMilestoneResponse.id, initialMilestoneResponse.milestones)
+            const isDraft = initialMilestoneResponse.draftState === 'draft' && initialMilestoneResponse.draftId
+            if (!isDraft) {
+              // Then update generated milestones to store (this will merge with existing milestones)
+              get().updateMilestonesFromGeneration(initialMilestoneResponse.milestones)
+            }
+            promptMilestoneEditor(initialMilestoneResponse.id, initialMilestoneResponse.milestones, initialMilestoneResponse.draftId)
 
             // Step 5: Move AI placeholder from immediateMessages to checkpoint
             // (AI placeholder was already created in sendMessage for instant typing indicator)
@@ -497,8 +502,11 @@ export const useAppStore = create<AppState & AppActions>()(
             }))
           }
           
-          get().updateMilestonesFromGeneration(milestoneResponse.milestones)
-          promptMilestoneEditor(milestoneResponse.id, milestoneResponse.milestones)
+          const isDraft = milestoneResponse.draftState === 'draft' && milestoneResponse.draftId
+          if (!isDraft) {
+            get().updateMilestonesFromGeneration(milestoneResponse.milestones)
+          }
+          promptMilestoneEditor(milestoneResponse.id, milestoneResponse.milestones, milestoneResponse.draftId)
         } catch (error) {
           console.warn('Failed to generate milestones after checkpoint creation:', error)
         }
@@ -712,8 +720,11 @@ export const useAppStore = create<AppState & AppActions>()(
           }
           
           // Update milestones
-          get().updateMilestonesFromGeneration(milestoneResponse.milestones)
-          promptMilestoneEditor(milestoneResponse.id, milestoneResponse.milestones)
+          const isDraft = milestoneResponse.draftState === 'draft' && milestoneResponse.draftId
+          if (!isDraft) {
+            get().updateMilestonesFromGeneration(milestoneResponse.milestones)
+          }
+          promptMilestoneEditor(milestoneResponse.id, milestoneResponse.milestones, milestoneResponse.draftId)
         } catch (error) {
           console.warn('Failed to generate milestones for branch checkpoint:', error)
           // Continue without failing the branch checkpoint creation

@@ -117,6 +117,14 @@ class BulkEditMilestonesRequest(BaseModel):
     items: List[MilestoneEditItem]
     deleteIds: Optional[List[str]] = None
 
+class AiSuggestedCancelRequest(BaseModel):
+    draftId: str
+
+class AiSuggestedApplyRequest(BaseModel):
+    draftId: str
+    items: List[MilestoneEditItem]
+    deleteIds: Optional[List[str]] = None
+
 
 class UserLoginRequest(BaseModel):
     username: str

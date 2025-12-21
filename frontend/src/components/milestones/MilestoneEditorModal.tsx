@@ -13,6 +13,7 @@ export function MilestoneEditorModal() {
     items,
     error,
     closeEditor,
+    cancelDraft,
     updateField,
     moveItem,
     insertAfter,
@@ -28,6 +29,7 @@ export function MilestoneEditorModal() {
     items: state.items,
     error: state.error,
     closeEditor: state.closeEditor,
+    cancelDraft: state.cancelDraft,
     updateField: state.updateField,
     moveItem: state.moveItem,
     insertAfter: state.insertAfter,
@@ -173,7 +175,7 @@ export function MilestoneEditorModal() {
           </div>
           <div className="flex items-center gap-3">
             <button
-              onClick={closeEditor}
+              onClick={cancelDraft}
               className="px-4 py-2 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50"
               disabled={saving}
             >

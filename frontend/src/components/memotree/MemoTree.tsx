@@ -139,8 +139,8 @@ export function MemoTree() {
               openMilestoneEditor({
                 lineId: currentCheckpointLineId,
                 trigger: 'active',
-                onApply: async (generated) => {
-                  updateMilestonesFromGeneration(generated)
+                onApply: async (response) => {
+                  updateMilestonesFromGeneration(response.milestones)
                   await syncMilestonesWithPreservation()
                 }
               })

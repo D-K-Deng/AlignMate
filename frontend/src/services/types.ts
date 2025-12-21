@@ -96,6 +96,8 @@ export interface GenerateMilestonesRequest {
 
 export interface GenerateMilestonesResponse {
   id?: string // lineId returned by backend
+  draftId?: string
+  draftState?: 'draft' | 'applied' | 'canceled'
   milestones: Array<{
     _id: string
     title: string
@@ -108,6 +110,28 @@ export interface GenerateMilestonesResponse {
     orderIndex?: number
   }>
   currentInProgress?: any // Current in-progress milestone
+}
+
+export interface AiSuggestedApplyRequest {
+  draftId: string
+  items: BulkEditMilestonesRequest['items']
+  deleteIds?: string[]
+}
+
+export interface AiSuggestedApplyResponse {
+  id: string
+  milestones: GenerateMilestonesResponse['milestones']
+  draftId: string
+  draftState: 'applied'
+}
+
+export interface AiSuggestedCancelRequest {
+  draftId: string
+}
+
+export interface AiSuggestedCancelResponse {
+  draftId: string
+  draftState: 'canceled'
 }
 
 export interface BulkEditMilestonesRequest {

@@ -6,7 +6,7 @@ import { consulterService } from './ConsulterService'
 import { checkpointService } from './CheckpointService'
 import { milestoneService } from './MilestoneService'
 import { serviceLogger } from './logger'
-import { ServiceException, GenerateMilestonesResponse, BulkEditMilestonesRequest, BulkEditMilestonesResponse } from './types'
+import { ServiceException, GenerateMilestonesResponse, BulkEditMilestonesRequest, BulkEditMilestonesResponse, AiSuggestedApplyRequest, AiSuggestedApplyResponse, AiSuggestedCancelRequest, AiSuggestedCancelResponse } from './types'
 
 export class ServiceAdapter {
   /**
@@ -331,6 +331,36 @@ export class ServiceAdapter {
       return response
     } catch (error) {
       serviceLogger.error('ServiceAdapter', 'editMilestones', 'Failed to edit milestones', error as Error)
+      throw error
+    }
+  }
+
+  /**
+   * Apply AI-suggested milestones draft
+   */
+  async applyAiSuggested(request: AiSuggestedApplyRequest): Promise<AiSuggestedApplyResponse> {
+    try {
+      serviceLogger.info('ServiceAdapter', 'applyAiSuggested', `Applying AI suggested draft ${request.draftId}`)
+      const response = await milestoneService.applyAiSuggested(request)
+      serviceLogger.info('ServiceAdapter', 'applyAiSuggested', `Applied milestones count: ${response.milestones.length}`)
+      return response
+    } catch (error) {
+      serviceLogger.error('ServiceAdapter', 'applyAiSuggested', 'Failed to apply AI suggested milestones', error as Error)
+      throw error
+    }
+  }
+
+  /**
+   * Cancel AI-suggested milestones draft
+   */
+  async cancelAiSuggested(request: AiSuggestedCancelRequest): Promise<AiSuggestedCancelResponse> {
+    try {
+      serviceLogger.info('ServiceAdapter', 'cancelAiSuggested', `Canceling AI suggested draft ${request.draftId}`)
+      const response = await milestoneService.cancelAiSuggested(request)
+      serviceLogger.info('ServiceAdapter', 'cancelAiSuggested', `Canceled AI suggested draft ${response.draftId}`)
+      return response
+    } catch (error) {
+      serviceLogger.error('ServiceAdapter', 'cancelAiSuggested', 'Failed to cancel AI suggested milestones', error as Error)
       throw error
     }
   }

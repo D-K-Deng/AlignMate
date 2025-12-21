@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional, Tuple
-from ..schemas import ApiResponse, MilestoneGenerationRequest, BulkEditMilestonesRequest
+from ..schemas import ApiResponse, MilestoneGenerationRequest, BulkEditMilestonesRequest, AiSuggestedCancelRequest, AiSuggestedApplyRequest
 from ..crud import get_milestones, create_milestone
 from bson import ObjectId
 from datetime import datetime
@@ -56,12 +56,107 @@ def _append_backup_log(entry: dict) -> None:
         "lineId": entry.get("lineId"),
         "username": entry.get("username"),
         "source": entry.get("source"),
+        "state": entry.get("state"),
         "createdAt": entry.get("createdAt").isoformat() if entry.get("createdAt") else None,
+        "updatedAt": entry.get("updatedAt").isoformat() if entry.get("updatedAt") else None,
         "milestones": entry.get("milestones"),
+        "aiOriginal": entry.get("aiOriginal"),
     }
     BACKUP_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     with BACKUP_LOG_PATH.open("a", encoding="utf-8") as f:
         f.write(json.dumps(log_entry, ensure_ascii=False) + "\n")
+
+async def _fetch_line_with_milestones(db, line_id: str, username: str):
+    def _as_oid(v):
+        try:
+            return ObjectId(v)
+        except Exception:
+            return v
+
+    line = await db.milestone_lines.find_one({"lineId": line_id, "username": username})
+    if not line:
+        return None, []
+    legend = line.get("legend", []) or []
+    if legend:
+        ids = [_as_oid(x) for x in legend]
+        items_by_id = {
+            str(doc["_id"]): doc
+            async for doc in db.milestones.find({"_id": {"$in": ids}, "username": username})
+        }
+        ordered = [items_by_id[k] for k in legend if k in items_by_id]
+        return line, ordered
+
+    cur = db.milestones.find({"lineId": line_id, "username": username}).sort("_id", 1)
+    ms = [doc async for doc in cur]
+    return line, ms
+
+async def _insert_ai_suggested_log(
+    db,
+    *,
+    line_id: str,
+    username: str,
+    ai_original: List[dict],
+    state: str,
+    apply_context: Optional[dict] = None,
+    milestones: Optional[List[dict]] = None,
+):
+    doc = {
+        "lineId": line_id,
+        "username": username,
+        "source": "ai-suggested",
+        "state": state,
+        "aiOriginal": ai_original,
+        "milestones": milestones,
+        "applyContext": apply_context or {},
+        "createdAt": datetime.utcnow(),
+        "updatedAt": datetime.utcnow(),
+    }
+    res = await db.milestone_backup.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    try:
+        _append_backup_log(doc)
+    except Exception:
+        pass
+    return str(res.inserted_id)
+
+async def _update_ai_suggested_log(
+    db,
+    *,
+    draft_id: str,
+    username: str,
+    updates: dict,
+):
+    updates = dict(updates or {})
+    updates["updatedAt"] = datetime.utcnow()
+    try:
+        oid = ObjectId(draft_id)
+    except Exception:
+        return None
+    res = await db.milestone_backup.update_one(
+        {"_id": oid, "username": username, "source": "ai-suggested"},
+        {"$set": updates}
+    )
+    if not res.matched_count:
+        return None
+    doc = await db.milestone_backup.find_one({"_id": oid})
+    if doc:
+        try:
+            _append_backup_log(doc)
+        except Exception:
+            pass
+    return doc
+
+def _prepend_project_start(ai_list: List[dict], milestones: List[dict]) -> List[dict]:
+    project = next((m for m in (milestones or []) if m.get("type") == "project-start"), None)
+    if not project:
+        return ai_list
+    head = {
+        "title": project.get("title", ""),
+        "description": project.get("description", ""),
+        "status": project.get("status"),
+        "type": project.get("type"),
+    }
+    return [head, *ai_list]
 
 async def _maybe_backup_milestones(db, line_id: str, milestones: List[dict], username: str, source: str) -> bool:
     snapshot = _snapshot_milestones(milestones)
@@ -383,6 +478,125 @@ async def bulk_edit_milestones(
     await _maybe_backup_milestones(db, req.lineId, refreshed, username, "bulk-edit")
 
     return ApiResponse(success=True, data={"id": req.lineId, "milestones": _to_plain(_annotate_order(refreshed))})
+
+@router.post("/milestones/ai-suggested/apply", response_model=ApiResponse)
+async def apply_ai_suggested(
+    req: AiSuggestedApplyRequest,
+    username: str = Depends(require_username),
+):
+    db = _db
+    try:
+        draft_oid = ObjectId(req.draftId)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid draftId.")
+    draft_doc = await db.milestone_backup.find_one(
+        {"_id": draft_oid, "username": username, "source": "ai-suggested", "state": "draft"}
+    )
+    if not draft_doc:
+        raise HTTPException(status_code=404, detail="Draft not found or already finalized.")
+
+    apply_context = draft_doc.get("applyContext") or {}
+    origin_line_id = apply_context.get("originLineId") or draft_doc.get("lineId")
+    prefix_ids = [str(x) for x in (apply_context.get("prefixIds") or [])]
+    checkpoint_id = apply_context.get("checkpointId")
+
+    line_doc, milestones = await _fetch_line_with_milestones(db, origin_line_id, username)
+    if not line_doc:
+        raise HTTPException(status_code=404, detail=f"Milestone line '{origin_line_id}' not found.")
+
+    new_ids: List[str] = []
+    first_new_id: Optional[str] = None
+    for j, item in enumerate(req.items or []):
+        title = (item.title or "").strip()
+        desc = (item.description or "").strip()
+        status = "in_progress" if j == 0 else "pending"
+        doc = await create_milestone({
+            "title": title,
+            "description": desc,
+            "status": status,
+            "lineId": origin_line_id,
+            "type": item.type or "normal",
+        }, username=username)
+        new_id = str(doc["_id"])
+        new_ids.append(new_id)
+        if j == 0:
+            first_new_id = new_id
+
+    updated_legend = prefix_ids + new_ids
+    await db.milestone_lines.update_one(
+        {"_id": line_doc["_id"], "username": username},
+        {"$set": {"legend": updated_legend, "activeIndex": len(prefix_ids)}}
+    )
+
+    def _as_oid(v):
+        try:
+            return ObjectId(v)
+        except Exception:
+            return v
+
+    if prefix_ids:
+        await db.milestones.update_many(
+            {"_id": {"$in": [_as_oid(x) for x in prefix_ids]}, "username": username},
+            {"$set": {"status": "completed"}}
+        )
+
+    await db.milestones.delete_many({
+        "lineId": origin_line_id,
+        "username": username,
+        "_id": {"$nin": [_as_oid(x) for x in updated_legend]}
+    })
+
+    if checkpoint_id and first_new_id:
+        await db.milestones.update_one(
+            {"_id": _as_oid(first_new_id), "username": username},
+            {"$addToSet": {"checkpoints": str(checkpoint_id)}}
+        )
+
+    line_doc, refreshed = await _fetch_line_with_milestones(db, origin_line_id, username)
+
+    await _update_ai_suggested_log(
+        db,
+        draft_id=req.draftId,
+        username=username,
+        updates={
+            "state": "applied",
+            "milestones": _snapshot_milestones(refreshed),
+        }
+    )
+
+    await _maybe_backup_milestones(db, origin_line_id, refreshed, username, "ai-suggested-apply")
+
+    return ApiResponse(success=True, data={
+        "id": origin_line_id,
+        "milestones": _to_plain(_annotate_order(refreshed)),
+        "draftId": req.draftId,
+        "draftState": "applied",
+    })
+
+@router.post("/milestones/ai-suggested/cancel", response_model=ApiResponse)
+async def cancel_ai_suggested(
+    req: AiSuggestedCancelRequest,
+    username: str = Depends(require_username),
+):
+    db = _db
+    try:
+        draft_oid = ObjectId(req.draftId)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid draftId.")
+    draft_doc = await db.milestone_backup.find_one(
+        {"_id": draft_oid, "username": username, "source": "ai-suggested", "state": "draft"}
+    )
+    if not draft_doc:
+        raise HTTPException(status_code=404, detail="Draft not found or already finalized.")
+    doc = await _update_ai_suggested_log(
+        db,
+        draft_id=req.draftId,
+        username=username,
+        updates={"state": "canceled"}
+    )
+    if not doc:
+        raise HTTPException(status_code=404, detail="Draft not found.")
+    return ApiResponse(success=True, data={"draftId": req.draftId, "draftState": "canceled"})
 
 @router.post("/milestones/generate", response_model=ApiResponse)
 async def generate_milestones(
@@ -721,10 +935,23 @@ async def generate_milestones(
                     milestones[i] = cur_ms
                     break
         await _maybe_backup_milestones(db, target_line_id, milestones, username, "generate")
+        try:
+            await _insert_ai_suggested_log(
+                db,
+                line_id=target_line_id,
+                username=username,
+                ai_original=_prepend_project_start(result.get("milestones") or [], milestones),
+                state="applied",
+                apply_context={"originLineId": target_line_id, "branch": bool(getattr(req, "branch", False))},
+                milestones=_snapshot_milestones(milestones)
+            )
+        except Exception:
+            pass
         return ApiResponse(success=True, data={
             "id": target_line_id,
             "milestones": _to_plain(_annotate_order(milestones)),
-            "currentInProgress": _to_plain(cur_ms)
+            "currentInProgress": _to_plain(cur_ms),
+            "draftState": "applied",
         })
 
     current_index = next((i for i, m in enumerate(milestones) if m.get("status") == "in_progress"), None)
@@ -782,71 +1009,63 @@ async def generate_milestones(
         elif action == "pivot":
             new_list = result.get("new") or []
             if isinstance(new_list, list) and new_list:
-
-                if not getattr(req, "branch", False):
-                    prefix_ids_incl_current = line_doc.get("legend", [])[: current_index + 1]
-
-                    new_line_id = await _allocate_next_line_id(db)
-                    await _ensure_line_doc(db, new_line_id, parent_line_id=target_line_id)
-                    new_legend: List[str] = []
-                    id2ms = {str(m["_id"]): m for m in milestones}
-                    for pid in prefix_ids_incl_current:
-                        src_m = id2ms.get(pid)
-                        if not src_m:
-                            continue
-                        fresh = await _upsert_ms(
-                            src_m.get("title", ""),
-                            src_m.get("description", ""),
-                            status="completed",
-                            line_id=new_line_id,
-                            reuse=False
-                        )
-                        cps = [str(x) for x in (src_m.get("checkpoints") or [])]
-                        if cps:
-                            await db.milestones.update_one({"_id": fresh["_id"]}, {"$set": {"checkpoints": cps}})
-                        new_legend.append(str(fresh["_id"]))
-
-                    for j, it in enumerate(new_list):
-                        title = (it.get("title") or "").strip()
-                        desc  = (it.get("description") or "").strip()
-                        status = "in_progress" if j == 0 else "pending"
-                        fresh = await _upsert_ms(title, desc, status=status, line_id=new_line_id, reuse=False)
-                        new_legend.append(str(fresh["_id"]))
-
-                    await db.milestone_lines.update_one(
-                        {"lineId": new_line_id},
-                        {"$set": {"legend": new_legend, "activeIndex": len(prefix_ids_incl_current)}}
-                    )
-
-                    target_line_id = new_line_id
-                    line_doc, milestones = await _fetch_line_with_milestones(db, target_line_id)
-
+                is_branch = bool(getattr(req, "branch", False))
+                if is_branch:
+                    prefix_ids = line_doc.get("legend", [])[: current_index]
                 else:
-                    new_ids: List[str] = []
-                    for j, it in enumerate(new_list):
-                        title = (it.get("title") or "").strip()
-                        desc  = (it.get("description") or "").strip()
-                        status = "in_progress" if j == 0 else "pending"
-                        fresh = await _upsert_ms(title, desc, status=status, line_id=target_line_id, reuse=False)
-                        new_ids.append(str(fresh["_id"]))
+                    prefix_ids = line_doc.get("legend", [])[: current_index + 1]
 
-                    kept_prefix_ids = line_doc.get("legend", [])[:current_index]
-                    from bson import ObjectId as _OID
-                    if kept_prefix_ids:
-                        await db.milestones.update_many(
-                            {"_id": {"$in": [_OID(x) for x in kept_prefix_ids]}},
-                            {"$set": {"status": "completed"}}
-                        )
-
-                    updated_legend = kept_prefix_ids + new_ids
-                    await db.milestone_lines.update_one(
-                        {"_id": line_doc["_id"]},
-                        {"$set": {"legend": updated_legend, "activeIndex": len(kept_prefix_ids)}}
-                    )
-                    await db.milestones.delete_many({
+                id2ms = {str(m["_id"]): m for m in milestones}
+                preview: List[dict] = []
+                for pid in prefix_ids:
+                    src_m = id2ms.get(pid)
+                    if not src_m:
+                        continue
+                    preview.append({
+                        "_id": str(src_m.get("_id")),
+                        "title": src_m.get("title", ""),
+                        "description": src_m.get("description", ""),
+                        "status": "completed",
+                        "type": src_m.get("type"),
                         "lineId": target_line_id,
-                        "_id": {"$nin": [_OID(x) for x in updated_legend]}
+                        "checkpoints": [str(x) for x in (src_m.get("checkpoints") or [])],
                     })
+
+                for j, it in enumerate(new_list):
+                    title = (it.get("title") or "").strip()
+                    desc  = (it.get("description") or "").strip()
+                    status = "in_progress" if j == 0 else "pending"
+                    preview.append({
+                        "title": title,
+                        "description": desc,
+                        "status": status,
+                        "type": it.get("type") if isinstance(it, dict) else None,
+                        "lineId": target_line_id,
+                        "checkpoints": [],
+                    })
+
+                apply_context = {
+                    "originLineId": target_line_id,
+                    "branch": is_branch,
+                    "prefixIds": [str(x) for x in prefix_ids],
+                    "checkpointId": str(getattr(req, "checkpointId", "")) if getattr(req, "checkpointId", None) else None,
+                }
+                draft_id = await _insert_ai_suggested_log(
+                    db,
+                    line_id=target_line_id,
+                    username=username,
+                    ai_original=_prepend_project_start(new_list, milestones),
+                    state="draft",
+                    apply_context=apply_context,
+                )
+
+                return ApiResponse(success=True, data={
+                    "id": target_line_id,
+                    "milestones": _to_plain(_annotate_order(preview)),
+                    "currentInProgress": _to_plain(current_ms),
+                    "draftId": draft_id,
+                    "draftState": "draft",
+                })
 
 
         line_doc, milestones = await _fetch_line_with_milestones(db, target_line_id)

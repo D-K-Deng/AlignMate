@@ -29,8 +29,9 @@ type EditorItem = {
 interface OpenEditorOptions {
   lineId: string
   trigger: EditorTrigger
+  draftId?: string
   initialMilestones?: RawMilestone[]
-  onApply?: (milestones: GenerateMilestonesResponse['milestones']) => void | Promise<void>
+  onApply?: (response: { id: string; milestones: GenerateMilestonesResponse['milestones'] }) => void | Promise<void>
 }
 
 interface MilestoneEditorState {
@@ -39,12 +40,14 @@ interface MilestoneEditorState {
   saving: boolean
   trigger?: EditorTrigger
   lineId?: string
+  draftId?: string
   items: EditorItem[]
   deleteIds: string[]
   error?: string
-  onApply?: (milestones: GenerateMilestonesResponse['milestones']) => void | Promise<void>
+  onApply?: (response: { id: string; milestones: GenerateMilestonesResponse['milestones'] }) => void | Promise<void>
   openEditor: (options: OpenEditorOptions) => Promise<void> | void
   closeEditor: () => void
+  cancelDraft: () => Promise<void>
   updateField: (key: string, field: 'title' | 'description', value: string) => void
   moveItem: (key: string, direction: 'up' | 'down') => void
   insertAfter: (key?: string) => void
@@ -85,17 +88,19 @@ export const useMilestoneEditorStore = create<MilestoneEditorState>((set, get) =
   saving: false,
   trigger: undefined,
   lineId: undefined,
+  draftId: undefined,
   items: [],
   deleteIds: [],
   error: undefined,
   onApply: undefined,
 
-  async openEditor({ lineId, trigger, initialMilestones, onApply }: OpenEditorOptions) {
+  async openEditor({ lineId, trigger, draftId, initialMilestones, onApply }: OpenEditorOptions) {
     set({
       isOpen: true,
       loading: !initialMilestones,
       trigger,
       lineId,
+      draftId,
       deleteIds: [],
       error: undefined,
       onApply,
@@ -140,8 +145,25 @@ export const useMilestoneEditorStore = create<MilestoneEditorState>((set, get) =
       error: undefined,
       onApply: undefined,
       lineId: undefined,
+      draftId: undefined,
       trigger: undefined
     })
+  },
+
+  async cancelDraft() {
+    const { draftId, closeEditor } = get()
+    if (!draftId) {
+      closeEditor()
+      return
+    }
+    try {
+      const { serviceAdapter } = await import('@/services')
+      await serviceAdapter.cancelAiSuggested({ draftId })
+    } catch (error) {
+      console.error('Failed to cancel AI suggested draft:', error)
+    } finally {
+      closeEditor()
+    }
   },
 
   updateField(key, field, value) {
@@ -209,7 +231,7 @@ export const useMilestoneEditorStore = create<MilestoneEditorState>((set, get) =
   },
 
   async saveChanges() {
-    const { lineId, items, deleteIds, onApply } = get()
+    const { lineId, items, deleteIds, onApply, draftId } = get()
     if (!lineId) return
 
     set({ saving: true, error: undefined })
@@ -225,14 +247,20 @@ export const useMilestoneEditorStore = create<MilestoneEditorState>((set, get) =
           type: item.type
         }))
 
-      const response = await serviceAdapter.editMilestones({
-        lineId,
-        items: payloadItems,
-        deleteIds
-      })
+      const response = draftId
+        ? await serviceAdapter.applyAiSuggested({
+            draftId,
+            items: payloadItems,
+            deleteIds
+          })
+        : await serviceAdapter.editMilestones({
+            lineId,
+            items: payloadItems,
+            deleteIds
+          })
 
       if (onApply) {
-        await onApply(response.milestones)
+        await onApply({ id: response.id, milestones: response.milestones })
       }
       set({ saving: false })
       get().closeEditor()
