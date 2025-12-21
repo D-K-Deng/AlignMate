@@ -100,14 +100,6 @@ export function MemoTree() {
       milestone.type === 'project-start' || milestone.lineId === currentCheckpointLineId
     )
     
-    // Fallback: if no non-project-start milestones found with current lineId, show all milestones
-    // This handles cases where imported data has mismatched lineIds
-    const nonProjectStartMilestones = relevantMilestones.filter(m => m.type !== 'project-start')
-    if (nonProjectStartMilestones.length === 0 && allMilestones.length > 1) {
-      console.warn('MemoTree: No milestones found for current lineId, falling back to show all milestones')
-      return allMilestones.sort(compareMilestoneOrder)
-    }
-    
     return relevantMilestones.sort(compareMilestoneOrder)
   }, [milestones, currentCheckpointLineId])
 

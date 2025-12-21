@@ -1395,7 +1395,8 @@ export const useAppStore = create<AppState & AppActions>()(
           immediateMessages: state.immediateMessages,
           streamingMessageId: state.streamingMessageId,  // 保存流式消息状态
           isInitialized: state.isInitialized,
-          taskName: state.taskName
+          taskName: state.taskName,
+          showMilestones: state.showMilestones
         })
       } catch (error) {
         console.error('Failed to save state to storage:', error)
