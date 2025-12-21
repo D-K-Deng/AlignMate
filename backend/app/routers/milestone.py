@@ -1,4 +1,5 @@
 import requests, json
+from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional, Tuple
@@ -16,6 +17,8 @@ MODEL_ID = "gpt-5-mini"
 
 router = APIRouter()
 
+BACKUP_LOG_PATH = Path(__file__).resolve().parents[2] / "milestone_backup.log"
+
 def _to_plain(obj):
     from bson import ObjectId as _OID
     if isinstance(obj, _OID):
@@ -30,6 +33,57 @@ def _annotate_order(ms_list: List[dict]) -> List[dict]:
     for idx, ms in enumerate(ms_list or []):
         ms["orderIndex"] = idx
     return ms_list
+
+def _snapshot_milestones(milestones: List[dict]) -> List[dict]:
+    snapshot: List[dict] = []
+    for m in milestones or []:
+        mid = m.get("_id")
+        if mid is None:
+            mid = m.get("id")
+        snapshot.append({
+            "id": str(mid) if mid is not None else "",
+            "title": m.get("title", ""),
+            "description": m.get("description", ""),
+            "status": m.get("status"),
+            "type": m.get("type"),
+            "lineId": m.get("lineId"),
+            "checkpoints": [str(cp) for cp in (m.get("checkpoints") or [])],
+        })
+    return snapshot
+
+def _append_backup_log(entry: dict) -> None:
+    log_entry = {
+        "lineId": entry.get("lineId"),
+        "username": entry.get("username"),
+        "source": entry.get("source"),
+        "createdAt": entry.get("createdAt").isoformat() if entry.get("createdAt") else None,
+        "milestones": entry.get("milestones"),
+    }
+    BACKUP_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with BACKUP_LOG_PATH.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(log_entry, ensure_ascii=False) + "\n")
+
+async def _maybe_backup_milestones(db, line_id: str, milestones: List[dict], username: str, source: str) -> bool:
+    snapshot = _snapshot_milestones(milestones)
+    last_doc = await db.milestone_backup.find_one(
+        {"lineId": line_id, "username": username},
+        sort=[("createdAt", -1), ("_id", -1)]
+    )
+    if last_doc and last_doc.get("milestones") == snapshot:
+        return False
+    doc = {
+        "lineId": line_id,
+        "username": username,
+        "milestones": snapshot,
+        "source": source,
+        "createdAt": datetime.utcnow(),
+    }
+    await db.milestone_backup.insert_one(doc)
+    try:
+        _append_backup_log(doc)
+    except Exception:
+        pass
+    return True
 
 @router.get("/milestones", response_model=ApiResponse)
 async def list_milestones(
@@ -325,6 +379,8 @@ async def bulk_edit_milestones(
         {"_id": line_doc["_id"], "username": username},
         {"$set": {"activeIndex": active_idx}}
     )
+
+    await _maybe_backup_milestones(db, req.lineId, refreshed, username, "bulk-edit")
 
     return ApiResponse(success=True, data={"id": req.lineId, "milestones": _to_plain(_annotate_order(refreshed))})
 
@@ -664,6 +720,7 @@ async def generate_milestones(
                 if m["_id"] == cur_ms["_id"]:
                     milestones[i] = cur_ms
                     break
+        await _maybe_backup_milestones(db, target_line_id, milestones, username, "generate")
         return ApiResponse(success=True, data={
             "id": target_line_id,
             "milestones": _to_plain(_annotate_order(milestones)),
@@ -807,6 +864,8 @@ async def generate_milestones(
             if m["_id"] == cur_ms["_id"]:
                 milestones[i] = cur_ms
                 break
+
+    await _maybe_backup_milestones(db, target_line_id, milestones, username, "generate")
 
     return ApiResponse(success=True, data={
         "id": target_line_id,

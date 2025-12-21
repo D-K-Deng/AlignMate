@@ -27,6 +27,7 @@ async def dump_all_data(username: str = Depends(require_username)):
     - messages
     - milestone_lines
     - milestones
+    - milestone_backup
     - consulter_logs
     """
     db = _db
@@ -35,6 +36,7 @@ async def dump_all_data(username: str = Depends(require_username)):
         messages        = [doc async for doc in db.messages.find({"username": username})]
         milestone_lines = [doc async for doc in db.milestone_lines.find({"username": username})]
         milestones      = [doc async for doc in db.milestones.find({"username": username})]
+        milestone_backup = [doc async for doc in db.milestone_backup.find({"username": username}).sort("createdAt", -1)]
         consulter_logs  = [doc async for doc in db.consulter_logs.find({"username": username}).sort("timestamp", -1)]
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"DB read error: {e}")
@@ -44,5 +46,6 @@ async def dump_all_data(username: str = Depends(require_username)):
         "messages":        _to_plain(messages),
         "milestone_lines": _to_plain(milestone_lines),
         "milestones":      _to_plain(milestones),
+        "milestone_backup": _to_plain(milestone_backup),
         "consulter_logs":  _to_plain(consulter_logs),
     })
