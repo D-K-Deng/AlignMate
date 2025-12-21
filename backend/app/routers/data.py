@@ -38,6 +38,7 @@ async def dump_all_data(username: str = Depends(require_username)):
         milestones      = [doc async for doc in db.milestones.find({"username": username})]
         milestone_backup = [doc async for doc in db.milestone_backup.find({"username": username}).sort("createdAt", -1)]
         consulter_logs  = [doc async for doc in db.consulter_logs.find({"username": username}).sort("timestamp", -1)]
+        checkpoint_rules = [doc async for doc in db.checkpoint_rules.find({"username": username}).sort("timestamp", -1)]
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"DB read error: {e}")
 
@@ -48,4 +49,5 @@ async def dump_all_data(username: str = Depends(require_username)):
         "milestones":      _to_plain(milestones),
         "milestone_backup": _to_plain(milestone_backup),
         "consulter_logs":  _to_plain(consulter_logs),
+        "checkpoint_rules": _to_plain(checkpoint_rules),
     })

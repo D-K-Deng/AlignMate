@@ -1,5 +1,7 @@
 import json
+import os
 import requests
+from datetime import datetime
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from typing import List, Optional
@@ -169,6 +171,22 @@ def _build_few_shot_examples(selected_dims: List[str]) -> str:
         )
     return "\n\n".join(blocks)
 
+def _append_checkpoint_rules_log(username: str, prev_dims: List[str], new_dims: List[str]) -> None:
+    log_dir = os.path.join(os.path.dirname(__file__), "..", "logs")
+    log_path = os.path.join(log_dir, "checkpoint_rules.log")
+    try:
+        os.makedirs(log_dir, exist_ok=True)
+        payload = {
+            "timestamp": datetime.utcnow().isoformat() + "Z",
+            "username": username,
+            "prevDimensions": prev_dims,
+            "dimensions": new_dims,
+        }
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
 @router.get("/checkpoints/preferences", response_model=ApiResponse)
 async def get_checkpoint_preferences(
     username: str = Depends(require_username),
@@ -185,11 +203,22 @@ async def set_checkpoint_preferences(
     username: str = Depends(require_username),
 ):
     db = _db
+    existing = await db.users.find_one({"username": username}, {"checkpointDimensions": 1})
+    prev_dimensions = _normalize_dimensions(existing.get("checkpointDimensions") if existing else [])
     dimensions = _normalize_dimensions(payload.dimensions)
     await db.users.update_one(
         {"username": username},
         {"$set": {"checkpointDimensions": dimensions}},
     )
+    if dimensions != prev_dimensions:
+        await db.checkpoint_rules.insert_one({
+            "username": username,
+            "timestamp": datetime.utcnow(),
+            "prevDimensions": prev_dimensions,
+            "dimensions": dimensions,
+            "source": "preferences_update",
+        })
+        _append_checkpoint_rules_log(username, prev_dimensions, dimensions)
     return ApiResponse(success=True, data={"dimensions": dimensions, "hasPreferences": True})
 
 @router.get(
