@@ -106,6 +106,9 @@ class MilestoneGenerationRequest(BaseModel):
 class CheckpointSummaryRequest(BaseModel):
     checkpointId: str
 
+class CheckpointPreferencesRequest(BaseModel):
+    dimensions: List[str] = []
+
 class MilestoneEditItem(BaseModel):
     id: Optional[str] = Field(default=None, alias="_id")
     title: str

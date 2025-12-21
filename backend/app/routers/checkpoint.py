@@ -15,7 +15,14 @@ from ..crud import (
 )
 from ..database import db as _db
 from ..dependencies import require_username
-from ..schemas import ApiResponse, Checkpoint, CheckpointSummaryRequest, Message, MessageInputBatch
+from ..schemas import (
+    ApiResponse,
+    Checkpoint,
+    CheckpointSummaryRequest,
+    CheckpointPreferencesRequest,
+    Message,
+    MessageInputBatch,
+)
 from app.config import settings
 
 API_URL = settings.api_url
@@ -23,6 +30,167 @@ API_KEY = settings.api_key
 MODEL_ID = "gpt-5-mini"
 
 router = APIRouter()
+
+DIMENSION_DEFS = {
+    "plan_stage": {
+        "label": "规划-阶段",
+        "desc": "阶段划分/进入新阶段/里程碑",
+        "example": "第一阶段结束，进入执行阶段。",
+        "output": "进入执行阶段",
+    },
+    "plan_task": {
+        "label": "规划-任务",
+        "desc": "任务拆解/步骤清单",
+        "example": "先整理资料，再写提纲，最后完善内容。",
+        "output": "拆解三步任务",
+    },
+    "decision_stack": {
+        "label": "决策-技术栈",
+        "desc": "框架/语言/数据库/服务选型",
+        "example": "这次用线上表单收集数据。",
+        "output": "选用线上表单",
+    },
+    "decision_method": {
+        "label": "决策-方法",
+        "desc": "算法/流程/方法/模式选择",
+        "example": "用访谈加问卷的方式来调研。",
+        "output": "采用访谈问卷",
+    },
+    "implementation_start": {
+        "label": "实现-开始",
+        "desc": "开始/推进功能实现",
+        "example": "开始撰写第一章内容。",
+        "output": "开始写第一章",
+    },
+    "implementation_prototype": {
+        "label": "实现-原型",
+        "desc": "原型/交互方案",
+        "example": "先画一版流程图草稿。",
+        "output": "制作流程草稿",
+    },
+    "implementation_opt": {
+        "label": "实现-优化",
+        "desc": "优化/重构/性能",
+        "example": "把结构调整得更清晰易读。",
+        "output": "优化结构表述",
+    },
+    "evaluation_mid": {
+        "label": "评估-阶段",
+        "desc": "阶段性评价",
+        "example": "目前进度正常，但有两个风险点。",
+        "output": "阶段性评估",
+    },
+    "evaluation_done": {
+        "label": "评估-完成",
+        "desc": "整体完成评价/收尾",
+        "example": "整体完成，结果符合预期。",
+        "output": "完成整体评估",
+    },
+    "scope_change": {
+        "label": "范围变更",
+        "desc": "新增/删除/改变需求范围",
+        "example": "新增用户访谈这一部分。",
+        "output": "新增访谈内容",
+    },
+    "risk_blocker": {
+        "label": "风险阻塞",
+        "desc": "明显阻塞/风险暴露/不可行",
+        "example": "关键资料缺失，进度卡住。",
+        "output": "资料缺失阻塞",
+    },
+    "constraint_assumption": {
+        "label": "约束假设",
+        "desc": "关键约束/假设变化",
+        "example": "必须在两周内完成。",
+        "output": "新增时间约束",
+    },
+    "data_api_change": {
+        "label": "数据接口变更",
+        "desc": "数据模型/接口契约变化",
+        "example": "数据模板新增联系方式字段。",
+        "output": "模板新增字段",
+    },
+    "ux_change": {
+        "label": "体验交互变更",
+        "desc": "UI/UX方案调整",
+        "example": "流程顺序调整为先收集再总结。",
+        "output": "调整流程顺序",
+    },
+    "testing_quality": {
+        "label": "测试质量",
+        "desc": "测试策略/覆盖/质量门槛",
+        "example": "需要同伴复核再提交。",
+        "output": "加入复核流程",
+    },
+    "release_deploy": {
+        "label": "发布部署",
+        "desc": "上线/环境/发布流程决定",
+        "example": "准备发布对外版本。",
+        "output": "准备对外发布",
+    },
+    "feedback_reversal": {
+        "label": "反馈推翻",
+        "desc": "明确否定或推翻先前方案",
+        "example": "之前思路不成立，全部重来。",
+        "output": "推翻原思路",
+    },
+}
+
+STRONG_TRIGGERS = {
+    "plan_stage": "阶段完成或进入新阶段",
+    "implementation_opt": "结构性重构",
+    "evaluation_done": "完成评估",
+    "feedback_reversal": "明确推翻或否定已执行方向",
+}
+
+def _normalize_dimensions(raw_dims: Optional[list]) -> List[str]:
+    if not raw_dims:
+        return []
+    dims = []
+    for item in raw_dims:
+        key = str(item).strip()
+        if key and key in DIMENSION_DEFS:
+            dims.append(key)
+    return dims
+
+def _build_few_shot_examples(selected_dims: List[str]) -> str:
+    if not selected_dims:
+        return ""
+    blocks = []
+    for dim in selected_dims:
+        info = DIMENSION_DEFS.get(dim)
+        if not info:
+            continue
+        blocks.append(
+            "【示例】\n"
+            f"用户选择维度: [\"{dim}\"]\n"
+            f"消息: “{info['example']}”\n"
+            f"输出: “{info['output']}”"
+        )
+    return "\n\n".join(blocks)
+
+@router.get("/checkpoints/preferences", response_model=ApiResponse)
+async def get_checkpoint_preferences(
+    username: str = Depends(require_username),
+):
+    db = _db
+    user = await db.users.find_one({"username": username}, {"checkpointDimensions": 1})
+    has_preferences = bool(user and "checkpointDimensions" in user)
+    dimensions = _normalize_dimensions(user.get("checkpointDimensions") if user else [])
+    return ApiResponse(success=True, data={"dimensions": dimensions, "hasPreferences": has_preferences})
+
+@router.post("/checkpoints/preferences", response_model=ApiResponse)
+async def set_checkpoint_preferences(
+    payload: CheckpointPreferencesRequest,
+    username: str = Depends(require_username),
+):
+    db = _db
+    dimensions = _normalize_dimensions(payload.dimensions)
+    await db.users.update_one(
+        {"username": username},
+        {"$set": {"checkpointDimensions": dimensions}},
+    )
+    return ApiResponse(success=True, data={"dimensions": dimensions, "hasPreferences": True})
 
 @router.get(
     "/checkpoints",
@@ -187,19 +355,35 @@ async def generate_checkpoint_dot(
             
             
 
+    db = _db
+    user = await db.users.find_one({"username": username}, {"checkpointDimensions": 1})
+    selected_dimensions = _normalize_dimensions(user.get("checkpointDimensions") if user else [])
+
+    if not selected_dimensions:
+        return ApiResponse(success=True, data={"needDot": "no"})
+
+    selected_lines = "\n".join(
+        [f"- {dim}: {DIMENSION_DEFS[dim]['desc']}" for dim in selected_dimensions]
+    )
+    strong_lines = "\n".join(
+        [f"- {dim}: {STRONG_TRIGGERS[dim]}" for dim in selected_dimensions if dim in STRONG_TRIGGERS]
+    )
+    few_shot = _build_few_shot_examples(selected_dimensions)
+
     system_prompt = (
-        "你是一个严格且审慎的对话“打点”判定器。默认不打点，只有在明确触发或综合评分达到阈值时才打点。\n"
-        "【标签与示例】\n"
-        "规划-宏观：整体结构、阶段划分；规划-微观：具体步骤/任务划分；\n"
-        "决策-工具：选前端框架/后端语言/数据库；决策-方法：选算法/研究方法/设计模式；\n"
-        "实现-实施：开始编码/算法实现；实现-原型：UI草图/功能原型；实现-细节：代码或性能优化；\n"
-        "评估-中期：阶段性评价；评估-完成：整体完成评价；\n"
-        "修改回溯-微调：小范围调整；修改回溯-重构：结构性重构；修改回溯-全局重启：回到初始规划。\n"
-        "【自动触发规则】\n"
-        "强触发（必打点）：阶段完成或进入新阶段；全局重启；结构性重构；完成评估。\n"
+        "你是一个严格且审慎的对话“打点”判定器。默认不打点。\n"
+        "你只能在【用户选择的维度】内判断是否打点，未选择维度一律忽略。\n"
+        "如果没有命中任一已选维度的触发或证据不足 → 不打点。\n"
+        "【用户选择的维度】\n"
+        f"{json.dumps(selected_dimensions, ensure_ascii=False)}\n"
+        "【维度说明】\n"
+        f"{selected_lines}\n"
+        "【自动触发规则（只对已选维度生效）】\n"
+        "强触发（必打点）：\n"
+        f"{strong_lines if strong_lines else '（无）'}\n"
         "一般触发（计分评估）：\n"
         "  - State-transition：明确开始/切换一个实质性阶段或子任务（如“开始做后端”）。\n"
-        "  - Label-transition：当前与上一阶段标签明显不同（如从规划→实施）。\n"
+        "  - Label-transition：与上一阶段或上一 checkpoint 意图明显不同。\n"
         "  - Uncertainty-based：明显的不确定/犹豫（如“不太确定要不要用这个”）。\n"
         "  - Intent-shift-strength：与上一个 checkpoint 的目标/意图差异大。\n"
         "  - Feedback-driven：明确负反馈或推翻（如“之前想错了/这个方案不太好”）。\n"
@@ -209,11 +393,19 @@ async def generate_checkpoint_dot(
         "若无强触发，且总分 < 0.6 或证据不足 → 不打点。\n"
         "【去重/抑制】\n"
         "若与最近一次打点高度相似、仅属轻微进展/澄清/寒暄/重复询问 → 不打点。\n"
+        "【Few-shot 示例】\n"
+        f"{few_shot}\n"
         "【输出格式（必须严格遵守）】\n"
         "只输出两种之一：\n"
         "  1) 不打点：输出小写 no；\n"
         "  2) 打点：输出一个中文简短摘要（≤10个字），不带标点、括号、引号、前后缀、编号或解释；只保留关键信息（动作+对象），如“开始后端开发”“改用postgresql”“完成阶段一”。"
     )
+
+    milestone_note = ""
+    if "plan_stage" in selected_dimensions:
+        milestone_note = (
+            "特别说明：如果从当前信息可以判断“当前进行中的里程碑(in_progress)已完成”，也需要打点（输出≤10字摘要）。\n"
+        )
 
     user_prompt = (
         "请基于以下材料，严格按上面的规则与阈值做出是否打点的判定：\n"
@@ -223,7 +415,7 @@ async def generate_checkpoint_dot(
         f"{json.dumps(history, ensure_ascii=False)}\n\n"
         "【里程碑上下文（已完成前缀/当前进行中/后续待进行，按顺序）】\n"
         f"{json.dumps(milestones_ctx, ensure_ascii=False)}\n\n"
-        "特别说明：如果从当前信息可以判断“当前进行中的里程碑(in_progress)已完成”，也需要打点（输出≤10字摘要）。\n"
+        f"{milestone_note}"
         "输出必须仅为：no（不打点）或 ≤10个中文字符的摘要（需要打点）。"
     )
 

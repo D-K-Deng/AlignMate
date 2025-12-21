@@ -77,6 +77,9 @@ export interface AppState {
   // Checkpoint state
   currentCheckpointId: string | null
   checkpoints: Record<string, Checkpoint>
+  checkpointDimensions: string[] | null
+  checkpointDimensionsLoaded: boolean
+  checkpointDimensionsHasPreferences: boolean
   
   // Milestone state
   milestones: Record<string, Milestone>

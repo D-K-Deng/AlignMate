@@ -1,0 +1,170 @@
+'use client'
+
+import { useEffect, useMemo, useState } from 'react'
+import { useAppStore } from '@/stores/appStore'
+import { checkpointDimensionOptions } from '@/constants/checkpointDimensions'
+
+export function CheckpointDimensionModal() {
+  const {
+    checkpoints,
+    checkpointDimensions,
+    checkpointDimensionsLoaded,
+    checkpointDimensionsHasPreferences,
+    saveCheckpointPreferences
+  } = useAppStore((state) => ({
+    checkpoints: state.checkpoints,
+    checkpointDimensions: state.checkpointDimensions,
+    checkpointDimensionsLoaded: state.checkpointDimensionsLoaded,
+    checkpointDimensionsHasPreferences: state.checkpointDimensionsHasPreferences,
+    saveCheckpointPreferences: state.saveCheckpointPreferences
+  }))
+
+  const [isOpen, setIsOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [selection, setSelection] = useState<Record<string, boolean>>({})
+
+  const hasNoCheckpoints = useMemo(
+    () => Object.keys(checkpoints || {}).length === 0,
+    [checkpoints]
+  )
+
+  useEffect(() => {
+    if (!checkpointDimensionsLoaded) return
+    if (hasNoCheckpoints && !checkpointDimensionsHasPreferences) {
+      setIsOpen(true)
+    } else {
+      setIsOpen(false)
+    }
+  }, [checkpointDimensionsLoaded, checkpointDimensionsHasPreferences, hasNoCheckpoints])
+
+  useEffect(() => {
+    const handler = () => setIsOpen(true)
+    if (typeof window !== 'undefined') {
+      window.addEventListener('open-checkpoint-preferences', handler)
+      return () => window.removeEventListener('open-checkpoint-preferences', handler)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!checkpointDimensionsLoaded) return
+    const baseSelection = checkpointDimensionsHasPreferences && checkpointDimensions
+      ? new Set(checkpointDimensions)
+      : new Set(checkpointDimensionOptions.map((option) => option.id))
+    const nextSelection: Record<string, boolean> = {}
+    checkpointDimensionOptions.forEach((option) => {
+      nextSelection[option.id] = baseSelection.has(option.id)
+    })
+    setSelection(nextSelection)
+  }, [checkpointDimensionsLoaded, checkpointDimensionsHasPreferences, checkpointDimensions])
+
+  const setAll = (value: boolean) => {
+    const nextSelection: Record<string, boolean> = {}
+    checkpointDimensionOptions.forEach((option) => {
+      nextSelection[option.id] = value
+    })
+    setSelection(nextSelection)
+  }
+
+  const handleSave = async () => {
+    const selected = checkpointDimensionOptions
+      .filter((option) => selection[option.id])
+      .map((option) => option.id)
+    setSaving(true)
+    await saveCheckpointPreferences(selected)
+    setSaving(false)
+    setIsOpen(false)
+  }
+
+  if (!isOpen) {
+    return null
+  }
+
+  return (
+    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/40 px-4 py-8">
+      <div className="w-full max-w-3xl rounded-2xl bg-white shadow-2xl border border-gray-200 flex flex-col max-h-[90vh]">
+        <div className="flex items-start justify-between border-b border-gray-100 px-6 py-4">
+          <div>
+            <div className="text-sm font-semibold text-gray-800">Checkpoint 偏好设置</div>
+            <div className="text-xs text-gray-500 mt-1">
+              请选择你希望 AI 打点的维度（yes/no）
+            </div>
+          </div>
+        </div>
+
+        <div className="px-6 py-3 text-xs text-gray-500 border-b border-gray-100 flex items-center justify-between">
+          <span>示例是用户可能说的话，用来说明哪些输入会触发打点。</span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setAll(true)}
+              className="text-[11px] px-2 py-1 rounded border border-gray-200 text-gray-500 hover:text-gray-700"
+            >
+              全选
+            </button>
+            <button
+              onClick={() => setAll(false)}
+              className="text-[11px] px-2 py-1 rounded border border-gray-200 text-gray-500 hover:text-gray-700"
+            >
+              全不选
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3">
+          {checkpointDimensionOptions.map((option) => {
+            const enabled = Boolean(selection[option.id])
+            return (
+              <div
+                key={option.id}
+                className="rounded-xl border border-gray-200 p-4 shadow-sm"
+              >
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <div className="text-sm font-semibold text-gray-800">{option.title}</div>
+                    <div className="text-xs text-gray-500 mt-1">示例：{option.example}</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setSelection((prev) => ({ ...prev, [option.id]: true }))}
+                      className={`px-3 py-1 text-xs rounded-full border ${
+                        enabled
+                          ? 'bg-indigo-50 border-indigo-200 text-indigo-600'
+                          : 'border-gray-200 text-gray-500'
+                      }`}
+                    >
+                      Yes
+                    </button>
+                    <button
+                      onClick={() => setSelection((prev) => ({ ...prev, [option.id]: false }))}
+                      className={`px-3 py-1 text-xs rounded-full border ${
+                        !enabled
+                          ? 'bg-rose-50 border-rose-200 text-rose-600'
+                          : 'border-gray-200 text-gray-500'
+                      }`}
+                    >
+                      No
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+
+        <div className="border-t border-gray-100 px-6 py-4 flex items-center justify-between">
+          <div className="text-xs text-gray-500">
+            保存后立即生效。
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={handleSave}
+              disabled={saving}
+              className="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 rounded-lg disabled:bg-indigo-300"
+            >
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

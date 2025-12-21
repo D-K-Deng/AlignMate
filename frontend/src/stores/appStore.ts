@@ -19,6 +19,8 @@ interface AppActions {
   initializeApp: () => Promise<void>
   resetState: () => void
   setTaskName: (name: string) => void
+  loadCheckpointPreferences: () => Promise<void>
+  saveCheckpointPreferences: (dimensions: string[]) => Promise<void>
   
   // Message actions
   addMessage: (message: Omit<Message, 'id' | 'timestamp'>, targetCheckpointId?: string) => void
@@ -87,6 +89,9 @@ const initialConsulterState: ConsulterState = {
 const initialState: AppState = {
   currentCheckpointId: null,
   checkpoints: {},
+  checkpointDimensions: null,
+  checkpointDimensionsLoaded: false,
+  checkpointDimensionsHasPreferences: false,
   milestones: {},
   showMilestones: true,
   consulterStates: {},
@@ -174,6 +179,7 @@ export const useAppStore = create<AppState & AppActions>()(
 
     initializeApp: async () => {
       await get().loadFromStorage()
+      await get().loadCheckpointPreferences()
       // Reset any transient UI states on app initialization
       set({ 
         isInitialized: true,
@@ -185,6 +191,36 @@ export const useAppStore = create<AppState & AppActions>()(
     setTaskName: (name) => {
       set({ taskName: name })
       get().saveToStorage()
+    },
+
+    loadCheckpointPreferences: async () => {
+      try {
+        const { checkpointService } = await import('@/services')
+        const response = await checkpointService.getCheckpointPreferences()
+        set({
+          checkpointDimensions: response.dimensions,
+          checkpointDimensionsHasPreferences: response.hasPreferences,
+          checkpointDimensionsLoaded: true
+        })
+      } catch (error) {
+        console.error('Failed to load checkpoint preferences:', error)
+        set({ checkpointDimensionsLoaded: true })
+      }
+    },
+
+    saveCheckpointPreferences: async (dimensions) => {
+      try {
+        const { checkpointService } = await import('@/services')
+        const response = await checkpointService.setCheckpointPreferences(dimensions)
+        set({
+          checkpointDimensions: response.dimensions,
+          checkpointDimensionsHasPreferences: true,
+          checkpointDimensionsLoaded: true
+        })
+        get().saveToStorage()
+      } catch (error) {
+        console.error('Failed to save checkpoint preferences:', error)
+      }
     },
 
     setChatInput: (input) => {
@@ -1388,6 +1424,9 @@ export const useAppStore = create<AppState & AppActions>()(
         await storageManager.saveState({
           currentCheckpointId: state.currentCheckpointId,
           checkpoints: state.checkpoints,
+          checkpointDimensions: state.checkpointDimensions,
+          checkpointDimensionsLoaded: state.checkpointDimensionsLoaded,
+          checkpointDimensionsHasPreferences: state.checkpointDimensionsHasPreferences,
           milestones: state.milestones,
           consulterStates: state.consulterStates,
           chatInput: state.chatInput,
@@ -1412,6 +1451,9 @@ export const useAppStore = create<AppState & AppActions>()(
           const migratedState = {
             ...savedState,
             consulterStates: savedState.consulterStates || {},
+            checkpointDimensions: savedStateAny.checkpointDimensions ?? null,
+            checkpointDimensionsLoaded: savedStateAny.checkpointDimensionsLoaded ?? false,
+            checkpointDimensionsHasPreferences: savedStateAny.checkpointDimensionsHasPreferences ?? false,
             // Migrate old single consulter state if exists
             ...(savedStateAny.consulter && !savedState.consulterStates && {
               consulterStates: {
@@ -1499,7 +1541,9 @@ useAppStore.subscribe(
     currentCheckpointId: state.currentCheckpointId,
     consulterStates: state.consulterStates,
     taskName: state.taskName,
-    showMilestones: state.showMilestones
+    showMilestones: state.showMilestones,
+    checkpointDimensions: state.checkpointDimensions,
+    checkpointDimensionsHasPreferences: state.checkpointDimensionsHasPreferences
   }),
   (state, prevState) => {
     // Only save when actual data changes and not during saving process

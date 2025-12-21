@@ -8,6 +8,8 @@ import {
   CreateBranchCheckpointRequest,
   AddMessagesToCheckpointRequest,
   UpdateCheckpointSummaryRequest,
+  CheckpointPreferencesRequest,
+  CheckpointPreferencesResponse,
   ServiceException 
 } from './types'
 
@@ -41,6 +43,41 @@ export class CheckpointService {
       return response.data
     } catch (error) {
       console.error('CheckpointService.getCheckpoints error:', error)
+      throw error
+    }
+  }
+
+  async getCheckpointPreferences(): Promise<CheckpointPreferencesResponse> {
+    try {
+      if (apiClient.isMockMode()) {
+        return { dimensions: [], hasPreferences: false }
+      }
+
+      const response = await apiClient.get<CheckpointPreferencesResponse>('/checkpoints/preferences')
+      if (!response.success) {
+        throw new ServiceException('GET_CHECKPOINT_PREFERENCES_FAILED', response.message || 'Failed to get checkpoint preferences')
+      }
+      return response.data
+    } catch (error) {
+      console.error('CheckpointService.getCheckpointPreferences error:', error)
+      throw error
+    }
+  }
+
+  async setCheckpointPreferences(dimensions: string[]): Promise<CheckpointPreferencesResponse> {
+    try {
+      if (apiClient.isMockMode()) {
+        return { dimensions, hasPreferences: true }
+      }
+
+      const request: CheckpointPreferencesRequest = { dimensions }
+      const response = await apiClient.post<CheckpointPreferencesResponse>('/checkpoints/preferences', request)
+      if (!response.success) {
+        throw new ServiceException('SET_CHECKPOINT_PREFERENCES_FAILED', response.message || 'Failed to save checkpoint preferences')
+      }
+      return response.data
+    } catch (error) {
+      console.error('CheckpointService.setCheckpointPreferences error:', error)
       throw error
     }
   }

@@ -81,6 +81,15 @@ export interface UpdateCheckpointSummaryRequest {
   checkpointId: string
 }
 
+export interface CheckpointPreferencesRequest {
+  dimensions: string[]
+}
+
+export interface CheckpointPreferencesResponse {
+  dimensions: string[]
+  hasPreferences: boolean
+}
+
 // ===== Milestone Service Types =====
 export interface GetMilestonesRequest {
   lineId?: string // Get milestones for specific milestone line

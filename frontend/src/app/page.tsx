@@ -9,6 +9,7 @@ import { UserSessionControls } from '@/components/memotree/UserSessionControls'
 import { StateBackup } from '@/components/backup'
 import { LoginScreen } from '@/components/auth/LoginScreen'
 import { MilestoneEditorModal } from '@/components/milestones/MilestoneEditorModal'
+import { CheckpointDimensionModal } from '@/components/checkpoint/CheckpointDimensionModal'
 import { useAppStore } from '@/stores/appStore'
 import { useAuthStore } from '@/stores/authStore'
 
@@ -92,6 +93,7 @@ export default function Home() {
         </div>
       )}
       <MilestoneEditorModal />
+      <CheckpointDimensionModal />
     </main>
   )
 }
