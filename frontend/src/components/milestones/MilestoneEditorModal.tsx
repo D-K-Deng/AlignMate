@@ -54,7 +54,7 @@ export function MilestoneEditorModal() {
             </div>
           </div>
           <button
-            onClick={closeEditor}
+            onClick={cancelDraft}
             className="text-gray-400 hover:text-gray-600 transition-colors"
             aria-label="Close milestone editor"
           >

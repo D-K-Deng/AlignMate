@@ -89,6 +89,13 @@ export function CheckpointDimensionModal() {
               请选择你希望 AI 打点的维度（yes/no）
             </div>
           </div>
+          <button
+            onClick={() => setIsOpen(false)}
+            className="text-gray-400 hover:text-gray-600 transition-colors"
+            aria-label="Close checkpoint preferences"
+          >
+            ✕
+          </button>
         </div>
 
         <div className="px-6 py-3 text-xs text-gray-500 border-b border-gray-100 flex items-center justify-between">
@@ -155,6 +162,13 @@ export function CheckpointDimensionModal() {
             保存后立即生效。
           </div>
           <div className="flex items-center gap-3">
+            <button
+              onClick={() => setIsOpen(false)}
+              className="px-4 py-2 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50"
+              disabled={saving}
+            >
+              Cancel
+            </button>
             <button
               onClick={handleSave}
               disabled={saving}
