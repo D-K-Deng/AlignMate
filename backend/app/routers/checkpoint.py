@@ -136,22 +136,212 @@ def _normalize_dimensions(raw_dims: Optional[list]) -> List[str]:
         key = str(item).strip()
         if key and key in DIMENSION_DEFS:
             dims.append(key)
-    return dims
+    seen = set()
+    out = []
+    for k in dims:
+        if k not in seen:
+            seen.add(k)
+            out.append(k)
+    return out
+
+def _suggest_main_tag(dim: str) -> str:
+    if dim.startswith("plan_"):
+        return "规划"
+    if dim.startswith("decision_"):
+        return "决策"
+    if dim.startswith("implementation_"):
+        return "实施"
+    if dim.startswith("evaluation_"):
+        return "评估"
+    if dim in ("scope_change", "constraint_assumption", "feedback_reversal"):
+        return "决策"
+    if dim in ("risk_blocker", "data_api_change", "ux_change", "release_deploy"):
+        return "实施"
+    if dim in ("testing_quality",):
+        return "评估"
+    return "实施"
+
+def _render_dimension_lines(dims: List[str]) -> str:
+    if not dims:
+        return "（无）"
+    lines = []
+    for dim in dims:
+        info = DIMENSION_DEFS.get(dim) or {}
+        label = info.get("label", "")
+        desc = info.get("desc", "")
+        if label:
+            lines.append(f"- {dim}（{label}）：{desc}")
+        else:
+            lines.append(f"- {dim}：{desc}")
+    return "\n".join(lines)
 
 def _build_few_shot_examples(selected_dims: List[str]) -> str:
     if not selected_dims:
-        return ""
+        return "（无）"
+
+    examples_map = {
+        "plan_stage": {
+            "dialogue": (
+                "用户：阶段一（需求梳理）我们已经做完了，PRD也确认了。\n"
+                "助手：那下一步打算怎么推进？\n"
+                "用户：进入开发阶段，先把后端接口做完再做前端。"
+            ),
+            "output": "【规划/规划-阶段】完成需求梳理阶段，进入开发阶段并先做后端接口"
+        },
+        "plan_task": {
+            "dialogue": (
+                "用户：我要写一份竞品分析报告，但不知道从哪开始。\n"
+                "助手：你可以先定结构，再填内容。你准备怎么拆？\n"
+                "用户：拆成三步：先收集竞品资料，再做对比表，最后写结论和建议。"
+            ),
+            "output": "【规划/规划-任务】拆解竞品分析三步：收集资料→对比表→结论建议"
+        },
+        "decision_stack": {
+            "dialogue": (
+                "用户：这个项目后端用什么技术栈？\n"
+                "助手：你更看重开发效率还是生态成熟度？\n"
+                "用户：决定用 FastAPI + Postgres，上线先用 Redis 做缓存。"
+            ),
+            "output": "【决策/决策-技术栈】确定后端技术栈为FastAPI+Postgres，并引入Redis缓存"
+        },
+        "decision_method": {
+            "dialogue": (
+                "用户：我们要验证这个功能有没有价值，你建议怎么做？\n"
+                "助手：可以用小样本访谈或问卷，也可以做A/B测试。\n"
+                "用户：先用10个用户访谈+问卷做验证，通过后再考虑A/B。"
+            ),
+            "output": "【决策/决策-方法】确定先用访谈+问卷验证价值，通过后再做A/B"
+        },
+        "implementation_start": {
+            "dialogue": (
+                "用户：方案定了，不再讨论。\n"
+                "助手：那你准备从哪块开始实现？\n"
+                "用户：我现在就开始写登录接口和用户表，先把基础跑通。"
+            ),
+            "output": "【实施/实现-开始】开始实现登录接口与用户表，先跑通基础链路"
+        },
+        "implementation_prototype": {
+            "dialogue": (
+                "用户：这个流程太抽象了，团队理解不一致。\n"
+                "助手：可以先做个原型或流程图对齐。\n"
+                "用户：我先画一版低保真原型，把3个关键页面串起来。"
+            ),
+            "output": "【实施/实现-原型】制作低保真原型，串联关键页面用于对齐流程"
+        },
+        "implementation_opt": {
+            "dialogue": (
+                "用户：现在代码越写越乱，后面很难维护。\n"
+                "助手：你想怎么调整结构？\n"
+                "用户：重构一遍：按领域拆模块，把业务逻辑从路由层抽到 service。"
+            ),
+            "output": "【实施/实现-优化】结构性重构：按领域拆模块并将业务逻辑下沉到service层"
+        },
+        "evaluation_mid": {
+            "dialogue": (
+                "用户：目前进度怎么样？\n"
+                "助手：看板上完成率挺高，有风险吗？\n"
+                "用户：总体正常，但支付回调还没联调，可能会卡在第三方配合。"
+            ),
+            "output": "【评估/评估-阶段】阶段进度总体正常，但支付回调联调存在第三方配合风险"
+        },
+        "evaluation_done": {
+            "dialogue": (
+                "用户：我们这次版本能不能算完成？\n"
+                "助手：验收标准都过了吗？\n"
+                "用户：核心用例都通过了，性能也达标，可以收尾进入发布。"
+            ),
+            "output": "【评估/评估-完成】验收通过且性能达标，当前工作可收尾进入发布"
+        },
+        "scope_change": {
+            "dialogue": (
+                "用户：原本只做注册登录就够了。\n"
+                "助手：现在有什么变化？\n"
+                "用户：新增“找回密码”和“短信验证码”两个功能，范围扩大了。"
+            ),
+            "output": "【决策/范围变更】新增找回密码与短信验证码功能，扩展需求范围"
+        },
+        "risk_blocker": {
+            "dialogue": (
+                "用户：联调进展如何？\n"
+                "助手：接口都准备好了吗？\n"
+                "用户：对方还没给token和回调地址，我们这边被卡住没法继续。"
+            ),
+            "output": "【实施/风险阻塞】外部依赖未提供关键配置，导致联调被阻塞无法推进"
+        },
+        "constraint_assumption": {
+            "dialogue": (
+                "用户：之前我们预估一个月交付。\n"
+                "助手：现在排期有变化吗？\n"
+                "用户：老板要求两周内上线，时间约束变了，需要调整计划。"
+            ),
+            "output": "【决策/约束假设】交付周期从一月压缩到两周，关键时间约束变化需重排计划"
+        },
+        "data_api_change": {
+            "dialogue": (
+                "用户：前端这边报错了，说字段缺失。\n"
+                "助手：接口契约改了吗？\n"
+                "用户：是的，接口新增 contact_phone 字段，并把 address 改成可选。"
+            ),
+            "output": "【实施/数据接口变更】接口契约调整：新增contact_phone字段并修改address为可选"
+        },
+        "ux_change": {
+            "dialogue": (
+                "用户：用户反馈这个流程太长。\n"
+                "助手：你准备怎么改交互？\n"
+                "用户：把“填写信息”和“确认提交”合并一步，并把顺序改成先选择再填写。"
+            ),
+            "output": "【实施/体验交互变更】调整流程交互：合并步骤并重排顺序以缩短路径"
+        },
+        "testing_quality": {
+            "dialogue": (
+                "用户：这次线上出了问题，感觉质量门槛不够。\n"
+                "助手：你想加什么质量措施？\n"
+                "用户：后续必须有同伴Review+核心接口单测覆盖≥80%才允许合并。"
+            ),
+            "output": "【评估/测试质量】提高质量门槛：同伴Review+核心接口单测覆盖率≥80%才合并"
+        },
+        "release_deploy": {
+            "dialogue": (
+                "用户：功能都好了，下一步怎么走？\n"
+                "助手：你要先上测试还是预生产？\n"
+                "用户：今晚发到预生产环境，观察一晚指标，明天再决定生产发布。"
+            ),
+            "output": "【实施/发布部署】发布到预生产并安排指标观察，作为生产发布前置步骤"
+        },
+        "feedback_reversal": {
+            "dialogue": (
+                "用户：我们按之前方案做了一半。\n"
+                "助手：效果怎么样？\n"
+                "用户：验证结果不成立，之前方向错了，全部推倒重来换新方案。"
+            ),
+            "output": "【决策/反馈推翻】验证不成立，推翻原方向并重启采用新方案"
+        },
+    }
+
     blocks = []
-    for dim in selected_dims:
+    max_items = 6
+    for dim in selected_dims[:max_items]:
         info = DIMENSION_DEFS.get(dim)
         if not info:
             continue
+        label = info.get("label", dim)
+        ex = examples_map.get(dim)
+        if not ex:
+            tag = _suggest_main_tag(dim)
+            blocks.append(
+                f"- 场景（规则：{dim}｜{label}）：\n"
+                f"  用户：{info.get('example','')}\n"
+                f"  → 【{tag}/{label}】发生关键变化"
+            )
+            continue
+
         blocks.append(
-            "【示例】\n"
-            f"用户选择维度: [\"{dim}\"]\n"
-            f"消息: “{info['example']}”"
+            f"- 场景（规则：{dim}｜{label}）：\n"
+            f"{ex['dialogue']}\n"
+            f"  → {ex['output']}"
         )
-    return "\n\n".join(blocks)
+
+    return "\n\n".join(blocks) if blocks else "（无）"
 
 def _append_checkpoint_rules_log(username: str, prev_dims: List[str], new_dims: List[str]) -> None:
     log_dir = os.path.join(os.path.dirname(__file__), "..", "logs")
@@ -373,62 +563,84 @@ async def generate_checkpoint_dot(
     if not selected_dimensions:
         return ApiResponse(success=True, data={"needDot": "no"})
 
-    selected_lines = "\n".join(
-        [f"- {dim}: {DIMENSION_DEFS[dim]['desc']}" for dim in selected_dimensions]
-    )
-    strong_lines = "\n".join(
+    all_dimensions = list(DIMENSION_DEFS.keys())
+    disabled_dimensions = [d for d in all_dimensions if d not in selected_dimensions]
+
+    selected_lines = _render_dimension_lines(selected_dimensions)
+    disabled_lines = _render_dimension_lines(disabled_dimensions)
+
+    strong_selected_lines = "\n".join(
         [f"- {dim}: {STRONG_TRIGGERS[dim]}" for dim in selected_dimensions if dim in STRONG_TRIGGERS]
     )
+    strong_disabled_lines = "\n".join(
+        [f"- {dim}: {STRONG_TRIGGERS[dim]}" for dim in STRONG_TRIGGERS.keys() if dim not in selected_dimensions]
+    )
+
     few_shot = _build_few_shot_examples(selected_dimensions)
 
     system_prompt = (
-        "你是一个严格且审慎的对话“打点”判定器。默认不打点。\n"
-        "你只能在【用户选择的维度】内判断是否打点，未选择维度一律忽略。\n"
-        "如果没有命中任一已选维度的触发或证据不足 → 不打点。\n"
-        "【用户选择的维度】\n"
-        f"{json.dumps(selected_dimensions, ensure_ascii=False)}\n"
-        "【维度说明】\n"
+        "你是“对话关键节点打点判定器”。默认不打点；只有出现【强触发】或“综合分≥2”时才打点。请仅输出最终结论，不要解释推理过程。\n\n"
+        "【规则开关（用户选择=rules）】\n"
+        "请仅对【用户已选规则】做触发判断与计分；若变化只落在【未选规则】里，或证据不足 → 输出 no。\n"
+        "【用户已选规则（只在这些情况下才允许打点/计分）】\n"
         f"{selected_lines}\n"
-        "【自动触发规则（只对已选维度生效）】\n"
-        "强触发（必打点）：\n"
-        f"{strong_lines if strong_lines else '（无）'}\n"
-        "一般触发（计分评估）：\n"
-        "  - State-transition：明确开始/切换一个实质性阶段或子任务（如“开始做后端”）。\n"
-        "  - Label-transition：与上一阶段或上一 checkpoint 意图明显不同。\n"
-        "  - Uncertainty-based：明显的不确定/犹豫（如“不太确定要不要用这个”）。\n"
-        "  - Intent-shift-strength：与上一个 checkpoint 的目标/意图差异大。\n"
-        "  - Feedback-driven：明确负反馈或推翻（如“之前想错了/这个方案不太好”）。\n"
+        "【未选规则（即使出现这些情况也不要打点/不计分）】\n"
+        f"{disabled_lines}\n\n"
+        "【标签集（单选其一，必要时可加副标签）】\n"
+        "规划｜决策｜实施｜评估｜回溯\n\n"
+        "【强触发（每项计2分，出现任一即打点）】\n"
+        "- 阶段完成 / 宣告完成当前任务或里程碑\n"
+        "- 进入新阶段 / 明确切换到下一阶段\n"
+        "- 全局重启 / 目标或方案被推翻并重来\n"
+        "- 结构性重构 / 计划、信息结构或任务拆解被大幅改写\n"
+        "- 完成评估 / 得出清晰结论或通过/未通过判定\n\n"
+        "（强触发拆分到规则：仅当规则被用户选择时才生效）\n"
+        "【已选规则中可视为强触发的情况】\n"
+        f"{strong_selected_lines if strong_selected_lines else '（无）'}\n"
+        "【未选规则中的强触发情况（即使出现也不要打点）】\n"
+        f"{strong_disabled_lines if strong_disabled_lines else '（无）'}\n\n"
+        "【一般触发（每项计1分）】\n"
+        "- 状态切换（暂停/继续/阻塞解除等）\n"
+        "- 标签切换（从“规划→实施”等）\n"
+        "- 不确定性显著上升（需要决策依据/数据）\n"
+        "- 意图偏移（目标、受众、成功标准改变）\n"
+        "- 负反馈（明确失败、质量问题、需要改进）\n\n"
+        "【抑制条件（每项-1分；若与最近一次可能的关键变更高度相似，或仅轻微进展/澄清/寒暄/重复询问，则倾向不打点）】\n"
+        "- 轻微增量（小修小补、格式微调）\n"
+        "- 仅澄清/寒暄/复述/确认\n"
+        "- 与最近一次明显变更几乎同义\n\n"
+        "【里程碑信号（基于 milestones_ctx）】\n"
+        "- 若能判断“current 已完成”或“进入下一个 after_current”，且该变化落在用户已选规则范围内（通常是 plan_stage），视为强触发。\n"
+        "- 若 plan_stage 未被选择：即使里程碑变化明显，也不要打点。\n\n"
         "【评分与阈值】\n"
-        "为上述一般触发打分（0~1）：Sstate、Slabel、Uuncertainty、Dintent、Ffeedback；\n"
-        "总分 = 0.35*Sstate + 0.25*Slabel + 0.10*Uuncertainty + 0.20*Dintent + 0.10*Ffeedback。\n"
-        "若无强触发，且总分 < 0.6 或证据不足 → 不打点。\n"
-        "【去重/抑制】\n"
-        "若与最近一次打点高度相似、仅属轻微进展/澄清/寒暄/重复询问 → 不打点。\n"
-        "【Few-shot 示例】\n"
+        "- 计算：强触发=2分；一般触发=1分；抑制=-1分。\n"
+        "- 结论：若出现任一强触发或总分≥2 → 打点；否则不打点。\n\n"
+        "【输出格式（必须二选一，禁止额外文本）】\n"
+        "- 不打点：输出  `no`\n"
+        "- 打点：输出  `［标签］摘要`\n"
+        "  - 用全角中括号如【决策】放在开头；摘要≤120字，描述“新意图/新决定/完成节点/结构性改变”。避免口水话与引用大段原句。\n\n"
+        "【正例】\n"
+        "- 用户：我们放弃 A，改走 B，并开始实现接口。→ 【决策】放弃A转向B，并开始实施接口开发\n"
+        "- 用户：验收通过，准备发布到预生产。→ 【评估】用例通过，进入预发布\n"
+        "- 用户：把需求切成三块：后端、前端、部署，先做后端。→ 【规划】重划三模块，先行后端\n"
+        "- 用户：当前里程碑 1 已完成，进入里程碑 2。→ 【规划】完成M1，进入M2\n\n"
+        "【反例】\n"
+        "- “谢谢/收到/先这样” → no\n"
+        "- “把标题再加个句号” → no\n"
+        "- 仅重复问题或小范围澄清 → no\n\n"
+        "【Few-shot 示例（仅用户已选规则；未选规则不提供示例）】\n"
         f"{few_shot}\n"
-        "示例仅用于说明触发类型，摘要必须基于完整上下文生成。\n"
-        "【输出格式（必须严格遵守）】\n"
-        "只输出两种之一：\n"
-        "  1) 不打点：输出小写 no；\n"
-        "  2) 打点：输出一个中文简短摘要（≤10个字），不带标点、括号、引号、前后缀、编号或解释；只保留关键信息（动作+对象），如“开始后端开发”“改用postgresql”“完成阶段一”。"
     )
 
-    milestone_note = ""
-    if "plan_stage" in selected_dimensions:
-        milestone_note = (
-            "特别说明：如果从当前信息可以判断“当前进行中的里程碑(in_progress)已完成”，也需要打点（输出≤10字摘要）。\n"
-        )
-
     user_prompt = (
-        "请基于以下材料，严格按上面的规则与阈值做出是否打点的判定：\n"
+        "请基于以下材料，严格按上面的规则做出是否打点的判定：\n"
         "【当前消息对象】\n"
         f"{msg.json()}\n\n"
         "【历史对话（仅含 type 与 content）】\n"
         f"{json.dumps(history, ensure_ascii=False)}\n\n"
         "【里程碑上下文（已完成前缀/当前进行中/后续待进行，按顺序）】\n"
         f"{json.dumps(milestones_ctx, ensure_ascii=False)}\n\n"
-        f"{milestone_note}"
-        "输出必须仅为：no（不打点）或 ≤10个中文字符的摘要（需要打点）。"
+        "输出必须仅为：no（不打点）或【标签】摘要（需要打点）。"
     )
 
     payload = {
@@ -446,16 +658,16 @@ async def generate_checkpoint_dot(
     try:
         resp = requests.post(API_URL, headers=headers, json=payload, timeout=15)
         resp.raise_for_status()
-        content = resp.json()["choices"][0]["message"]["content"].strip().lower()
+        content_raw = (resp.json()["choices"][0]["message"]["content"] or "").strip()
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"AI 请求失败: {e}")
 
-    if content == "no":
+    if content_raw.strip().lower() == "no":
         return ApiResponse(success=True, data={"needDot": "no"})
     else:
         return ApiResponse(success=True, data={
             "needDot": "yes",
-            "summary": content
+            "summary": content_raw
         })
 
 @router.post("/checkpoints/summary", status_code=204)
