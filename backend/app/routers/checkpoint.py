@@ -38,103 +38,86 @@ DIMENSION_DEFS = {
         "label": "规划-阶段",
         "desc": "阶段划分/进入新阶段/里程碑",
         "example": "第一阶段结束，进入执行阶段。",
-        "output": "进入执行阶段",
     },
     "plan_task": {
         "label": "规划-任务",
         "desc": "任务拆解/步骤清单",
         "example": "先整理资料，再写提纲，最后完善内容。",
-        "output": "拆解三步任务",
     },
     "decision_stack": {
         "label": "决策-技术栈",
         "desc": "框架/语言/数据库/服务选型",
         "example": "这次用线上表单收集数据。",
-        "output": "选用线上表单",
     },
     "decision_method": {
         "label": "决策-方法",
         "desc": "算法/流程/方法/模式选择",
         "example": "用访谈加问卷的方式来调研。",
-        "output": "采用访谈问卷",
     },
     "implementation_start": {
         "label": "实现-开始",
         "desc": "开始/推进功能实现",
         "example": "开始撰写第一章内容。",
-        "output": "开始写第一章",
     },
     "implementation_prototype": {
         "label": "实现-原型",
         "desc": "原型/交互方案",
         "example": "先画一版流程图草稿。",
-        "output": "制作流程草稿",
     },
     "implementation_opt": {
         "label": "实现-优化",
         "desc": "优化/重构/性能",
         "example": "把结构调整得更清晰易读。",
-        "output": "优化结构表述",
     },
     "evaluation_mid": {
         "label": "评估-阶段",
         "desc": "阶段性评价",
         "example": "目前进度正常，但有两个风险点。",
-        "output": "阶段性评估",
     },
     "evaluation_done": {
         "label": "评估-完成",
         "desc": "整体完成评价/收尾",
         "example": "整体完成，结果符合预期。",
-        "output": "完成整体评估",
     },
     "scope_change": {
         "label": "范围变更",
         "desc": "新增/删除/改变需求范围",
         "example": "新增用户访谈这一部分。",
-        "output": "新增访谈内容",
     },
     "risk_blocker": {
         "label": "风险阻塞",
         "desc": "明显阻塞/风险暴露/不可行",
         "example": "关键资料缺失，进度卡住。",
-        "output": "资料缺失阻塞",
     },
     "constraint_assumption": {
         "label": "约束假设",
         "desc": "关键约束/假设变化",
         "example": "必须在两周内完成。",
-        "output": "新增时间约束",
     },
     "data_api_change": {
         "label": "数据接口变更",
         "desc": "数据模型/接口契约变化",
         "example": "数据模板新增联系方式字段。",
-        "output": "模板新增字段",
     },
     "ux_change": {
         "label": "体验交互变更",
         "desc": "UI/UX方案调整",
         "example": "流程顺序调整为先收集再总结。",
-        "output": "调整流程顺序",
     },
     "testing_quality": {
         "label": "测试质量",
         "desc": "测试策略/覆盖/质量门槛",
         "example": "需要同伴复核再提交。",
-        "output": "加入复核流程",
     },
     "release_deploy": {
         "label": "发布部署",
         "desc": "上线/环境/发布流程决定",
         "example": "准备发布对外版本。",
-        "output": "准备对外发布",
     },
     "feedback_reversal": {
         "label": "反馈推翻",
         "desc": "明确否定或推翻先前方案",
         "example": "之前思路不成立，全部重来。",
-        "output": "推翻原思路",
     },
 }
 
@@ -166,8 +149,7 @@ def _build_few_shot_examples(selected_dims: List[str]) -> str:
         blocks.append(
             "【示例】\n"
             f"用户选择维度: [\"{dim}\"]\n"
-            f"消息: “{info['example']}”\n"
-            f"输出: “{info['output']}”"
+            f"消息: “{info['example']}”"
         )
     return "\n\n".join(blocks)
 
@@ -424,6 +406,7 @@ async def generate_checkpoint_dot(
         "若与最近一次打点高度相似、仅属轻微进展/澄清/寒暄/重复询问 → 不打点。\n"
         "【Few-shot 示例】\n"
         f"{few_shot}\n"
+        "示例仅用于说明触发类型，摘要必须基于完整上下文生成。\n"
         "【输出格式（必须严格遵守）】\n"
         "只输出两种之一：\n"
         "  1) 不打点：输出小写 no；\n"
