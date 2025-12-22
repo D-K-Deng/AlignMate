@@ -84,8 +84,8 @@ export function CheckpointDimensionModal() {
       <div className="w-full max-w-3xl rounded-2xl bg-white shadow-2xl border border-gray-200 flex flex-col max-h-[90vh]">
         <div className="flex items-start justify-between border-b border-gray-100 px-6 py-4">
           <div>
-            <div className="text-sm font-semibold text-gray-800">Checkpoint 偏好设置</div>
-            <div className="text-xs text-gray-500 mt-1">
+            <div className="text-[15px] font-semibold text-gray-800">Checkpoint 偏好设置</div>
+            <div className="text-[14px] text-gray-500 mt-1">
               请选择你希望 AI 打点的维度（yes/no）
             </div>
           </div>
@@ -98,18 +98,18 @@ export function CheckpointDimensionModal() {
           </button>
         </div>
 
-        <div className="px-6 py-3 text-xs text-gray-500 border-b border-gray-100 flex items-center justify-between">
+        <div className="px-10 py-3 text-sm text-gray-500 border-b border-gray-100 flex items-center justify-between">
           <span>示例是用户可能说的话，用来说明哪些输入会触发打点。</span>
           <div className="flex items-center gap-2">
             <button
               onClick={() => setAll(true)}
-              className="text-[11px] px-2 py-1 rounded border border-gray-200 text-gray-500 hover:text-gray-700"
+              className="text-[12px] px-2 py-1 rounded-full border border-gray-200 text-gray-500 hover:text-gray-700"
             >
               全选
             </button>
             <button
               onClick={() => setAll(false)}
-              className="text-[11px] px-2 py-1 rounded border border-gray-200 text-gray-500 hover:text-gray-700"
+              className="text-[12px] px-2 py-1 rounded-full border border-gray-200 text-gray-500 hover:text-gray-700"
             >
               全不选
             </button>
@@ -127,7 +127,7 @@ export function CheckpointDimensionModal() {
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <div className="text-sm font-semibold text-gray-800">{option.title}</div>
-                    <div className="text-xs text-gray-500 mt-1">示例：{option.example}</div>
+                    <div className="text-sm text-blue-500 mt-1">示例：{option.example}</div>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
