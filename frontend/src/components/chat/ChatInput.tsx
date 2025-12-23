@@ -133,10 +133,13 @@ export function ChatInput() {
             // Clear immediate messages now that they're in checkpoint
             useAppStore.setState((state) => ({ immediateMessages: [] }))
 
-            const parentLineId = checkpoints[targetCheckpointId]?.lineId || '1'
+            const stateAfterBranch = useAppStore.getState()
+            const senderLineId = stateAfterBranch.checkpoints[newCheckpointId]?.lineId
+              || checkpoints[targetCheckpointId]?.lineId
+              || '1'
             const result = await serviceAdapter.sendChatMessage(
               newCheckpointId,
-              parentLineId, // Use parent checkpoint lineId for branch message
+              senderLineId, // Prefer branch lineId; fallback to parent lineId
               messageContent.trim(),
               () => {}, // Skip user message callback since we already added it above
               (aiResponse) => {

@@ -23,6 +23,7 @@ export interface Checkpoint {
   branchId?: string // Branch ID if this is a branch checkpoint, undefined for mainline
   position: { x: number, y: number } // Auto-calculated position for rendering, backend just use {x:0,y:0}
   messages: Message[] // Messages associated with this checkpoint
+  previewMessage?: Message // First user message of the next checkpoint (for backtrack preview)
   // Visual status properties
   hasDecisionVote?: boolean // Whether this checkpoint has decision voting (green dot)
   achievesMilestone?: boolean // Whether this checkpoint achieves a milestone (determined from milestone.checkpoints)

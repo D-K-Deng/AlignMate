@@ -803,26 +803,26 @@ export const useAppStore = create<AppState & AppActions>()(
           checkpointId
         )
         
-        // Auto-set quote if there's a next checkpoint with messages
-        const findNextCheckpoint = (targetId: string): Checkpoint | null => {
-          return Object.values(state.checkpoints).find(cp => cp.parentId === targetId) || null
-        }
-        
-        const nextCheckpoint = findNextCheckpoint(checkpointId)
+        const previewMessage = state.checkpoints[checkpointId]?.previewMessage
+        const nextCheckpoint = previewMessage
+          ? null
+          : Object.values(state.checkpoints).find(cp => cp.parentId === checkpointId) || null
+        const fallbackMessage = nextCheckpoint?.messages?.[0]
         let updatedConsulterStates = state.consulterStates
         
-        if (nextCheckpoint && nextCheckpoint.messages && nextCheckpoint.messages.length > 0) {
-          const firstMessage = nextCheckpoint.messages[0]
-          if (firstMessage.type === 'user') {
-            // Auto-set quote for the new current checkpoint
-            const existingConsulter = state.consulterStates[checkpointId]
-            updatedConsulterStates = {
-              ...state.consulterStates,
-              [checkpointId]: {
-                ...(existingConsulter || initialConsulterState),
-                quote: firstMessage.content,
-                quotedCheckpointId: checkpointId
-              }
+        const quoteMessage = previewMessage && previewMessage.type === 'user'
+          ? previewMessage
+          : (fallbackMessage && fallbackMessage.type === 'user' ? fallbackMessage : null)
+
+        if (quoteMessage) {
+          // Auto-set quote for the new current checkpoint
+          const existingConsulter = state.consulterStates[checkpointId]
+          updatedConsulterStates = {
+            ...state.consulterStates,
+            [checkpointId]: {
+              ...(existingConsulter || initialConsulterState),
+              quote: quoteMessage.content,
+              quotedCheckpointId: checkpointId
             }
           }
         } else {
@@ -932,19 +932,28 @@ export const useAppStore = create<AppState & AppActions>()(
         }
       })
 
-      // Find next checkpoint (child of target checkpoint) for backtrack display
-      const children = Object.values(state.checkpoints).filter(cp => cp.parentId === checkpointId)
-      // For backtrack display, show the first child's first message as isDashed preview
-      const nextCheckpoint = children.length > 0 ? children[0] : null
-      
-      if (nextCheckpoint && nextCheckpoint.messages && nextCheckpoint.messages.length > 0) {
-        // Add the first user message from next checkpoint with isDashed flag
-        const firstMessage = nextCheckpoint.messages[0]
-        if (firstMessage.type === 'user') {
-          allMessages.push({
-            ...firstMessage,
-            isDashed: true
-          })
+      // Use backend preview if available; fallback to child checkpoint cache
+      const previewMessage = state.checkpoints[checkpointId]?.previewMessage
+      if (previewMessage && previewMessage.type === 'user') {
+        allMessages.push({
+          ...previewMessage,
+          isDashed: true
+        })
+      } else {
+        // Find next checkpoint (child of target checkpoint) for backtrack display
+        const children = Object.values(state.checkpoints).filter(cp => cp.parentId === checkpointId)
+        // For backtrack display, show the first child's first message as isDashed preview
+        const nextCheckpoint = children.length > 0 ? children[0] : null
+        
+        if (nextCheckpoint && nextCheckpoint.messages && nextCheckpoint.messages.length > 0) {
+          // Add the first user message from next checkpoint with isDashed flag
+          const firstMessage = nextCheckpoint.messages[0]
+          if (firstMessage.type === 'user') {
+            allMessages.push({
+              ...firstMessage,
+              isDashed: true
+            })
+          }
         }
       }
       
@@ -1395,6 +1404,14 @@ export const useAppStore = create<AppState & AppActions>()(
           _id: undefined
         }))
 
+        const preview = response.data.preview
+        const previewMessage: Message | undefined = preview ? {
+          ...preview,
+          id: preview._id || preview.id,
+          timestamp: new Date(preview.timestamp),
+          _id: undefined
+        } : undefined
+
         // Update checkpoint messages from backend
         set((state) => {
           const checkpoint = state.checkpoints[checkpointId]
@@ -1405,7 +1422,8 @@ export const useAppStore = create<AppState & AppActions>()(
               ...state.checkpoints,
               [checkpointId]: {
                 ...checkpoint,
-                messages
+                messages,
+                previewMessage
               }
             }
           }
