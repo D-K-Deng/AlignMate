@@ -124,6 +124,14 @@ export function MemoTree() {
           <button
             className="border border-gray-200 rounded-full px-3 py-1 hover:bg-gray-100 transition-colors"
             onClick={() => {
+              window.dispatchEvent(new Event('open-checkpoint-preferences'))
+            }}
+          >
+            编辑打点偏好
+          </button>
+          <button
+            className="border border-gray-200 rounded-full px-3 py-1 hover:bg-gray-100 transition-colors"
+            onClick={() => {
               if (!currentCheckpointLineId) {
                 console.warn('Select a checkpoint with milestones before editing.')
                 return
@@ -138,7 +146,7 @@ export function MemoTree() {
               })
             }}
           >
-            Milestones editing
+            编辑里程碑
           </button>
           <button
             className={`rounded-full px-3 py-1 border transition-colors ${
@@ -148,7 +156,7 @@ export function MemoTree() {
             }`}
             onClick={toggleMilestonesVisibility}
           >
-            {showMilestones ? 'Hide' : 'Show'} milestones
+            {showMilestones ? '隐藏' : '显示'}里程碑
           </button>
         </div>
       </div>
