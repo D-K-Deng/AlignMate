@@ -265,16 +265,15 @@ export function Consulter() {
       </div>
 
       {/* Scrollable Middle Content */}
-      <div className="flex-1 px-[27px] pb-[23px] pt-[10px] flex flex-col min-h-0 overflow-hidden">
-        <div className="flex-1 min-h-0 overflow-hidden">
-          <div ref={scrollRef} className="h-full overflow-y-auto space-y-4">
-            {/* Conversation history display */}
-            <ConsulterConversationList 
-              conversations={consulter.conversations} 
-              onAcceptExpression={handleAcceptAsInput}
-            />
-          </div>
-        </div>
+      <div
+        ref={scrollRef}
+        className="flex-1 min-h-0 overflow-y-auto px-[27px] pb-[23px] pt-[10px]"
+      >
+        {/* Conversation history display */}
+        <ConsulterConversationList 
+          conversations={consulter.conversations} 
+          onAcceptExpression={handleAcceptAsInput}
+        />
       </div>
 
       {/* Quote section - Fixed above input */}

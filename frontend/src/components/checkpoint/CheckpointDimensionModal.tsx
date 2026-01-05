@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useAppStore } from '@/stores/appStore'
+import { useAuthStore } from '@/stores/authStore'
 import { checkpointDimensionOptions } from '@/constants/checkpointDimensions'
 
 export function CheckpointDimensionModal() {
@@ -18,10 +19,15 @@ export function CheckpointDimensionModal() {
     checkpointDimensionsHasPreferences: state.checkpointDimensionsHasPreferences,
     saveCheckpointPreferences: state.saveCheckpointPreferences
   }))
+  const { isAuthenticated, username } = useAuthStore((state) => ({
+    isAuthenticated: state.isAuthenticated,
+    username: state.username
+  }))
 
   const [isOpen, setIsOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [selection, setSelection] = useState<Record<string, boolean>>({})
+  const [openedForUser, setOpenedForUser] = useState<string | null>(null)
 
   const hasNoCheckpoints = useMemo(
     () => Object.keys(checkpoints || {}).length === 0,
@@ -32,10 +38,19 @@ export function CheckpointDimensionModal() {
     if (!checkpointDimensionsLoaded) return
     if (hasNoCheckpoints && !checkpointDimensionsHasPreferences) {
       setIsOpen(true)
-    } else {
-      setIsOpen(false)
     }
   }, [checkpointDimensionsLoaded, checkpointDimensionsHasPreferences, hasNoCheckpoints])
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setOpenedForUser(null)
+      return
+    }
+    if (!checkpointDimensionsLoaded) return
+    if (openedForUser === username) return
+    setIsOpen(true)
+    setOpenedForUser(username || '__anonymous__')
+  }, [isAuthenticated, checkpointDimensionsLoaded, openedForUser, username])
 
   useEffect(() => {
     const handler = () => setIsOpen(true)

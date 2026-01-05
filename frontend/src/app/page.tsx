@@ -17,7 +17,6 @@ export default function Home() {
   const { isAuthenticated } = useAuthStore((state) => ({
     isAuthenticated: state.isAuthenticated,
   }))
-  const [showOverlay, setShowOverlay] = useState(false)
 
   useEffect(() => {
     if (isAuthenticated && !isInitialized) {
@@ -38,19 +37,16 @@ export default function Home() {
   }
 
   return (
-    <main className="relative grid h-screen grid-cols-[5fr_8fr] gap-2 bg-gray-100 p-2">
+    <main className="relative grid h-screen min-h-0 grid-cols-[5fr_8fr] gap-2 bg-gray-100 p-2">
       {/* Left panel: Chat interface with scrollable messages */}
       <div className="h-full">
         <ChatPanel />
-        <UserSessionControls
-          onToggleOverlay={() => setShowOverlay(!showOverlay)}
-          isOverlayOn={showOverlay}
-        />
+        <UserSessionControls />
       </div>
 
-      <div className="relative grid h-full grid-cols-[3fr_5fr] gap-2">
+      <div className="relative grid h-full min-h-0 grid-cols-[3fr_5fr] gap-2">
         {/* Middle panel: Checkpoint summary and consulter interface */}
-        <div className="h-full grid grid-rows-[1fr_2fr] gap-2 overflow-hidden">
+        <div className="h-full min-h-0 grid grid-rows-[300px_1fr] gap-2 overflow-hidden">
           {/* Top section: Checkpoint summary with fixed height */}
           <div>
             <CheckpointSummary />
@@ -63,14 +59,10 @@ export default function Home() {
         </div>
 
         {/* Right panel: Interactive tree visualization */}
-        <div className="h-full relative">
+        <div className="h-full min-h-0 relative">
           <MemoTree />
         </div>
 
-        {/* Overlay covers middle+right only */}
-        {showOverlay && (
-          <div className="absolute inset-0 z-40 bg-[linear-gradient(to_bottom,white_0%,#F9F5FF_60%,#F2EFFF_100%)]" />
-        )}
       </div>
       <MilestoneEditorModal />
       <CheckpointDimensionModal />
