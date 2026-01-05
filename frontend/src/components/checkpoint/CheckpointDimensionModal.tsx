@@ -26,8 +26,14 @@ export function CheckpointDimensionModal() {
 
   const [isOpen, setIsOpen] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [selection, setSelection] = useState<Record<string, boolean>>({})
+  const [selection, setSelection] = useState<Record<string, boolean | undefined>>({})
   const [openedForUser, setOpenedForUser] = useState<string | null>(null)
+  const [missingSelectionWarning, setMissingSelectionWarning] = useState(false)
+  const hasAllChoices = useMemo(
+    () => checkpointDimensionOptions.every((option) => selection[option.id] !== undefined),
+    [selection]
+  )
+  const isFirstTimeSetup = !checkpointDimensionsHasPreferences
 
   const hasNoCheckpoints = useMemo(
     () => Object.keys(checkpoints || {}).length === 0,
@@ -62,14 +68,16 @@ export function CheckpointDimensionModal() {
 
   useEffect(() => {
     if (!checkpointDimensionsLoaded) return
-    const baseSelection = checkpointDimensionsHasPreferences && checkpointDimensions
-      ? new Set(checkpointDimensions)
-      : new Set(checkpointDimensionOptions.map((option) => option.id))
-    const nextSelection: Record<string, boolean> = {}
-    checkpointDimensionOptions.forEach((option) => {
-      nextSelection[option.id] = baseSelection.has(option.id)
-    })
-    setSelection(nextSelection)
+    if (checkpointDimensionsHasPreferences && checkpointDimensions) {
+      const baseSelection = new Set(checkpointDimensions)
+      const nextSelection: Record<string, boolean> = {}
+      checkpointDimensionOptions.forEach((option) => {
+        nextSelection[option.id] = baseSelection.has(option.id)
+      })
+      setSelection(nextSelection)
+      return
+    }
+    setSelection({})
   }, [checkpointDimensionsLoaded, checkpointDimensionsHasPreferences, checkpointDimensions])
 
   const setAll = (value: boolean) => {
@@ -78,11 +86,16 @@ export function CheckpointDimensionModal() {
       nextSelection[option.id] = value
     })
     setSelection(nextSelection)
+    setMissingSelectionWarning(false)
   }
 
   const handleSave = async () => {
+    if (!hasAllChoices) {
+      setMissingSelectionWarning(true)
+      return
+    }
     const selected = checkpointDimensionOptions
-      .filter((option) => selection[option.id])
+      .filter((option) => selection[option.id] === true)
       .map((option) => option.id)
     setSaving(true)
     await saveCheckpointPreferences(selected)
@@ -105,9 +118,12 @@ export function CheckpointDimensionModal() {
             </div>
           </div>
           <button
-            onClick={() => setIsOpen(false)}
-            className="text-gray-400 hover:text-gray-600 transition-colors"
+            onClick={() => !isFirstTimeSetup && setIsOpen(false)}
+            className={`transition-colors ${
+              isFirstTimeSetup ? 'text-gray-300 cursor-not-allowed' : 'text-gray-400 hover:text-gray-600'
+            }`}
             aria-label="Close checkpoint preferences"
+            disabled={isFirstTimeSetup}
           >
             ✕
           </button>
@@ -133,7 +149,9 @@ export function CheckpointDimensionModal() {
 
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3">
           {checkpointDimensionOptions.map((option) => {
-            const enabled = Boolean(selection[option.id])
+            const value = selection[option.id]
+            const enabled = value === true
+            const disabled = value === false
             return (
               <div
                 key={option.id}
@@ -158,7 +176,7 @@ export function CheckpointDimensionModal() {
                     <button
                       onClick={() => setSelection((prev) => ({ ...prev, [option.id]: false }))}
                       className={`px-3 py-1 text-xs rounded-full border ${
-                        !enabled
+                        disabled
                           ? 'bg-rose-50 border-rose-200 text-rose-600'
                           : 'border-gray-200 text-gray-500'
                       }`}
@@ -173,14 +191,18 @@ export function CheckpointDimensionModal() {
         </div>
 
         <div className="border-t border-gray-100 px-6 py-4 flex items-center justify-between">
-          <div className="text-xs text-gray-500">
-            保存后立即生效。
+          <div className={`text-xs ${missingSelectionWarning ? 'text-rose-600' : 'text-gray-500'}`}>
+            {missingSelectionWarning ? '还有未选择的维度，请先完成选择。' : '请保存，保存后立即生效。'}
           </div>
           <div className="flex items-center gap-3">
             <button
-              onClick={() => setIsOpen(false)}
-              className="px-4 py-2 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50"
-              disabled={saving}
+              onClick={() => !isFirstTimeSetup && setIsOpen(false)}
+              className={`px-4 py-2 text-sm border rounded-lg ${
+                isFirstTimeSetup
+                  ? 'text-gray-300 border-gray-200 cursor-not-allowed'
+                  : 'text-gray-600 border-gray-200 hover:bg-gray-50'
+              }`}
+              disabled={saving || isFirstTimeSetup}
             >
               Cancel
             </button>
