@@ -20,6 +20,7 @@ from ..dependencies import require_username
 from ..schemas import (
     ApiResponse,
     Checkpoint,
+    CheckpointClickRequest,
     CheckpointSummaryRequest,
     CheckpointPreferencesRequest,
     Message,
@@ -392,6 +393,21 @@ async def set_checkpoint_preferences(
         })
         _append_checkpoint_rules_log(username, prev_dimensions, dimensions)
     return ApiResponse(success=True, data={"dimensions": dimensions, "hasPreferences": True})
+
+@router.post("/checkpoints/click", response_model=ApiResponse)
+async def log_checkpoint_click(
+    payload: CheckpointClickRequest,
+    username: str = Depends(require_username),
+):
+    db = _db
+    doc = {
+        "checkpointId": payload.checkpointId,
+        "source": payload.source or "memotree",
+        "username": username,
+        "timestamp": datetime.utcnow(),
+    }
+    result = await db.checkpoint_click_logs.insert_one(doc)
+    return ApiResponse(success=True, data={"id": str(result.inserted_id)})
 
 @router.get(
     "/checkpoints",

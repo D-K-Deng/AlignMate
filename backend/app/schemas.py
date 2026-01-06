@@ -75,6 +75,12 @@ class GenerateExpressionRequest(BaseModel):
     quotedMessage: Optional[str] = None
     checkpointId: str
 
+class AcceptExpressionRequest(BaseModel):
+    conversationId: str
+    checkpointId: str
+    linkedMessageId: Optional[str] = None
+    accepted: bool = True
+
 class GenerateExpressionResponse(BaseModel):
     expression: str
     conversationId: str
@@ -108,6 +114,10 @@ class CheckpointSummaryRequest(BaseModel):
 
 class CheckpointPreferencesRequest(BaseModel):
     dimensions: List[str] = []
+
+class CheckpointClickRequest(BaseModel):
+    checkpointId: str
+    source: Optional[str] = "memotree"
 
 class MilestoneEditItem(BaseModel):
     id: Optional[str] = Field(default=None, alias="_id")

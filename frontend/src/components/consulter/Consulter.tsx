@@ -205,7 +205,7 @@ export function Consulter() {
     try {
       // Use service adapter for expression generation
       const { serviceAdapter } = await import('@/services')
-      const expression = await serviceAdapter.generateConsulterExpression(
+      const response = await serviceAdapter.generateConsulterExpression(
         selectedSuggestions.map(s => s.content),
         latestConversation.userQuestion,
         getCurrentConsulter().quotedCheckpointId || '__initial__',
@@ -213,7 +213,12 @@ export function Consulter() {
         consulter.quote || undefined // quotedMessage
       )
       
-      setSuggestedExpressionForConversation(latestConversation.id, expression)
+      setSuggestedExpressionForConversation(
+        latestConversation.id,
+        response.expression,
+        response.conversationId,
+        getCurrentConsulter().quotedCheckpointId || '__initial__'
+      )
       
       // Clear generating state
       useAppStore.setState((state) => ({
@@ -244,12 +249,26 @@ export function Consulter() {
     }
   }
 
-  const handleAcceptAsInput = (conversationId: string, expression: string) => {
+  const handleAcceptAsInput = async (conversationId: string, expression: string) => {
     // Set the suggested expression to chat input (will go to current checkpoint)
     setChatInput(expression)
 
     // Mark this conversation's expression as accepted
     setExpressionAcceptedForConversation(conversationId, true)
+
+    try {
+      const { serviceAdapter } = await import('@/services')
+      const conversation = consulter.conversations.find(conv => conv.id === conversationId)
+      if (conversation?.expressionConversationId) {
+        await serviceAdapter.acceptConsulterExpression({
+          conversationId: conversation.expressionConversationId,
+          checkpointId: conversation.expressionCheckpointId || getCurrentConsulter().quotedCheckpointId || '__initial__',
+          accepted: true
+        })
+      }
+    } catch (error) {
+      console.error('Failed to record expression acceptance:', error)
+    }
   }
 
   const handleClean = () => {

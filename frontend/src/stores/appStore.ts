@@ -54,7 +54,7 @@ interface AppActions {
   addConsulterConversation: (userQuestion: string, aiIntentions: IntentionSuggestion[]) => void
   updateAllIntentions: (intentions: IntentionSuggestion[]) => void
   toggleIntentionSelection: (suggestionId: string) => void
-  setSuggestedExpressionForConversation: (conversationId: string, expression: string) => void
+  setSuggestedExpressionForConversation: (conversationId: string, expression: string, backendConversationId?: string, expressionCheckpointId?: string) => void
   setConsulterQuote: (quote: string | null, checkpointId?: string | null) => void
   setConsulterGenerating: (isGenerating: boolean) => void
   setExpressionAcceptedForConversation: (conversationId: string, isAccepted: boolean) => void
@@ -790,6 +790,15 @@ export const useAppStore = create<AppState & AppActions>()(
       // Clear immediate messages when switching checkpoints
       set({ immediateMessages: [] })
 
+      try {
+        const { serviceAdapter } = await import('@/services')
+        serviceAdapter.logCheckpointClick(checkpointId).catch((error) => {
+          console.warn('Failed to log checkpoint click:', error)
+        })
+      } catch (error) {
+        console.warn('Failed to initialize checkpoint click logging:', error)
+      }
+
       // Fine-grained sync: only update content, preserve frontend state
       await Promise.all([
         get().syncCheckpointContent(),
@@ -1173,7 +1182,7 @@ export const useAppStore = create<AppState & AppActions>()(
       })
     },
 
-    setSuggestedExpressionForConversation: (conversationId, expression) => {
+    setSuggestedExpressionForConversation: (conversationId, expression, backendConversationId, expressionCheckpointId) => {
       const state = get()
       const checkpointId = state.currentCheckpointId || '__exploration__'
 
@@ -1186,7 +1195,13 @@ export const useAppStore = create<AppState & AppActions>()(
             ...currentConsulter,
             conversations: currentConsulter.conversations.map(conv =>
               conv.id === conversationId
-                ? { ...conv, suggestedExpression: expression, isExpressionAccepted: false }
+                ? {
+                    ...conv,
+                    suggestedExpression: expression,
+                    isExpressionAccepted: false,
+                    expressionConversationId: backendConversationId,
+                    expressionCheckpointId: expressionCheckpointId
+                  }
                 : conv
             )
           }

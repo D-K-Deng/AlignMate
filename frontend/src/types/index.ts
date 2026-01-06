@@ -58,6 +58,8 @@ export interface ConsulterConversation {
   aiIntentions: IntentionSuggestion[]  // Complete intention list for this round (accumulated + new)
   suggestedExpression?: string  // Expression generated for this conversation
   isExpressionAccepted?: boolean  // Whether this expression was accepted
+  expressionConversationId?: string  // Backend conversationId for the generated expression
+  expressionCheckpointId?: string  // Checkpoint used when generating the expression
   timestamp: Date
 }
 

@@ -10,6 +10,8 @@ import {
   UpdateCheckpointSummaryRequest,
   CheckpointPreferencesRequest,
   CheckpointPreferencesResponse,
+  CheckpointClickRequest,
+  CheckpointClickResponse,
   ServiceException 
 } from './types'
 
@@ -78,6 +80,23 @@ export class CheckpointService {
       return response.data
     } catch (error) {
       console.error('CheckpointService.setCheckpointPreferences error:', error)
+      throw error
+    }
+  }
+
+  async logCheckpointClick(checkpointId: string, source: string = 'memotree'): Promise<void> {
+    try {
+      if (apiClient.isMockMode()) {
+        return
+      }
+
+      const request: CheckpointClickRequest = { checkpointId, source }
+      const response = await apiClient.post<CheckpointClickResponse>('/checkpoints/click', request)
+      if (!response.success) {
+        throw new ServiceException('LOG_CHECKPOINT_CLICK_FAILED', response.message || 'Failed to log checkpoint click')
+      }
+    } catch (error) {
+      console.error('CheckpointService.logCheckpointClick error:', error)
       throw error
     }
   }

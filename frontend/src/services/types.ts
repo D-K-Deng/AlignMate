@@ -49,6 +49,18 @@ export interface GenerateExpressionResponse {
   conversationId: string
 }
 
+export interface AcceptExpressionRequest {
+  conversationId: string
+  checkpointId: string
+  linkedMessageId?: string
+  accepted?: boolean
+}
+
+export interface AcceptExpressionResponse {
+  matched: number
+  modified: number
+}
+
 // ===== Checkpoint Service Types =====
 export interface CreateCheckpointFromMessageRequest {
   message: string
@@ -88,6 +100,15 @@ export interface CheckpointPreferencesRequest {
 export interface CheckpointPreferencesResponse {
   dimensions: string[]
   hasPreferences: boolean
+}
+
+export interface CheckpointClickRequest {
+  checkpointId: string
+  source?: string
+}
+
+export interface CheckpointClickResponse {
+  id: string
 }
 
 // ===== Milestone Service Types =====

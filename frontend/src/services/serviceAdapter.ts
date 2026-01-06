@@ -6,7 +6,7 @@ import { consulterService } from './ConsulterService'
 import { checkpointService } from './CheckpointService'
 import { milestoneService } from './MilestoneService'
 import { serviceLogger } from './logger'
-import { ServiceException, GenerateMilestonesResponse, BulkEditMilestonesRequest, BulkEditMilestonesResponse, AiSuggestedApplyRequest, AiSuggestedApplyResponse, AiSuggestedCancelRequest, AiSuggestedCancelResponse } from './types'
+import { ServiceException, GenerateExpressionResponse, AcceptExpressionRequest, AcceptExpressionResponse, GenerateMilestonesResponse, BulkEditMilestonesRequest, BulkEditMilestonesResponse, AiSuggestedApplyRequest, AiSuggestedApplyResponse, AiSuggestedCancelRequest, AiSuggestedCancelResponse } from './types'
 
 export class ServiceAdapter {
   /**
@@ -160,7 +160,7 @@ export class ServiceAdapter {
     checkpointId: string,
     context?: string,
     quotedMessage?: string
-  ): Promise<string> {
+  ): Promise<GenerateExpressionResponse> {
     try {
       serviceLogger.info('ServiceAdapter', 'generateConsulterExpression', `Generating expression with ${selectedIntentions.length} intentions`)
       
@@ -173,10 +173,23 @@ export class ServiceAdapter {
       )
       
       serviceLogger.info('ServiceAdapter', 'generateConsulterExpression', 'Expression generated successfully')
-      return response.expression
+      return response
       
     } catch (error) {
       serviceLogger.error('ServiceAdapter', 'generateConsulterExpression', 'Failed to generate expression', error as Error)
+      throw error
+    }
+  }
+
+  /**
+   * Mark a generated expression as accepted
+   */
+  async acceptConsulterExpression(request: AcceptExpressionRequest): Promise<AcceptExpressionResponse> {
+    try {
+      serviceLogger.info('ServiceAdapter', 'acceptConsulterExpression', 'Accepting expression')
+      return await consulterService.acceptExpression(request)
+    } catch (error) {
+      serviceLogger.error('ServiceAdapter', 'acceptConsulterExpression', 'Failed to accept expression', error as Error)
       throw error
     }
   }
@@ -204,6 +217,16 @@ export class ServiceAdapter {
       
     } catch (error) {
       serviceLogger.error('ServiceAdapter', 'createCheckpoint', 'Failed to create initial checkpoint', error as Error)
+      throw error
+    }
+  }
+
+  async logCheckpointClick(checkpointId: string, source: string = 'memotree'): Promise<void> {
+    try {
+      serviceLogger.info('ServiceAdapter', 'logCheckpointClick', `Logging click for checkpoint ${checkpointId}`)
+      await checkpointService.logCheckpointClick(checkpointId, source)
+    } catch (error) {
+      serviceLogger.error('ServiceAdapter', 'logCheckpointClick', 'Failed to log checkpoint click', error as Error)
       throw error
     }
   }

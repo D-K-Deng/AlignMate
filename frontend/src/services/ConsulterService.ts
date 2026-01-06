@@ -6,6 +6,8 @@ import {
   GetIntentionSuggestionsRequest, 
   GenerateExpressionRequest,
   GenerateExpressionResponse,
+  AcceptExpressionRequest,
+  AcceptExpressionResponse,
   ServiceException 
 } from './types'
 
@@ -168,6 +170,27 @@ export class ConsulterService {
       }
     } catch (error) {
       console.error('ConsulterService.generateExpression error:', error)
+      throw error
+    }
+  }
+
+  /**
+   * Mark a generated expression as accepted by the user
+   */
+  async acceptExpression(request: AcceptExpressionRequest): Promise<AcceptExpressionResponse> {
+    try {
+      if (apiClient.isMockMode()) {
+        return { matched: 1, modified: 1 }
+      }
+
+      const response = await apiClient.post<AcceptExpressionResponse>('/consulter/accept', request)
+      if (!response.success) {
+        throw new ServiceException('ACCEPT_EXPRESSION_FAILED', response.message || 'Failed to accept expression')
+      }
+
+      return response.data
+    } catch (error) {
+      console.error('ConsulterService.acceptExpression error:', error)
       throw error
     }
   }

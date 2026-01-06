@@ -135,3 +135,5 @@ temp/
 *.backup
 *.old
 *.orig
+MESSAGE_STORAGE.md
+PROJECT_DETAILS.md

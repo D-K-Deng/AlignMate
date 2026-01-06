@@ -9,6 +9,7 @@ from ..schemas import (
     IntentionsRequest,
     GenerateExpressionRequest,
     GenerateExpressionResponse,
+    AcceptExpressionRequest,
     Message,
 )
 from ..crud import create_message
@@ -161,6 +162,7 @@ async def generate_expression(
         "response": expression,
         "conversationId": conv_id,
         "linkedMessageId": getattr(ai_msg, "_id", None),  # 若 create_message 会回写 _id，可补上
+        "isAccepted": False,
         "username": username,
         "timestamp": datetime.now(timezone.utc),
     })
@@ -170,3 +172,37 @@ async def generate_expression(
         conversationId=conv_id,
     )
     return ApiResponse(success=True, data={"expression": result})
+
+
+@router.post("/consulter/accept", response_model=ApiResponse)
+async def accept_expression(
+    req: AcceptExpressionRequest,
+    username: str = Depends(require_username),
+):
+    db = _db
+    query = {
+        "type": "generate",
+        "username": username,
+    }
+    if req.linkedMessageId:
+        query["linkedMessageId"] = req.linkedMessageId
+    else:
+        query["conversationId"] = req.conversationId
+        query["request.checkpointId"] = req.checkpointId
+
+    accepted_at = datetime.now(timezone.utc) if req.accepted else None
+    update = {
+        "$set": {
+            "isAccepted": req.accepted,
+            "acceptedAt": accepted_at,
+        }
+    }
+
+    result = await db.consulter_logs.update_one(query, update)
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Consulter log not found for accept")
+
+    return ApiResponse(success=True, data={
+        "matched": result.matched_count,
+        "modified": result.modified_count,
+    })
