@@ -344,13 +344,8 @@ async def bulk_edit_milestones(
         if m.get("status") == "completed" or m.get("type") == "project-start":
             raise HTTPException(status_code=400, detail="Completed or project-start milestones cannot be deleted.")
 
-    # Process items in desired order
-    new_ids: List[str] = []
-
-    # Keep project-start always first if exists
-    project_start = next((m for m in milestones if m.get("type") == "project-start"), None)
-    if project_start:
-        new_ids.append(str(project_start["_id"]))
+    # Process items in desired order (only editable items are in req.items)
+    ordered_editable_ids: List[str] = []
 
     for item in req.items:
         incoming_id = item.id or getattr(item, "_id", None)
@@ -377,7 +372,7 @@ async def bulk_edit_milestones(
                 {"_id": _as_oid(incoming_id), "username": username},
                 {"$set": update_fields}
             )
-            new_ids.append(incoming_id)
+            ordered_editable_ids.append(incoming_id)
         else:
             # Insert new milestone (default pending)
             doc = await create_milestone({
@@ -387,16 +382,60 @@ async def bulk_edit_milestones(
                 "lineId": req.lineId,
                 "type": item.type or "normal",
             }, username=username)
-            new_ids.append(str(doc["_id"]))
+            ordered_editable_ids.append(str(doc["_id"]))
 
-    # Append remaining milestones that are not deleted and not already included, preserving original order
+    # Append remaining editable milestones (pending/in_progress) not in req.items, preserving original order
     for m in milestones:
         mid = str(m["_id"])
         if mid in delete_ids:
             continue
-        if mid in new_ids:
+        if m.get("type") == "project-start":
             continue
-        new_ids.append(mid)
+        if m.get("status") == "completed":
+            continue
+        if mid in ordered_editable_ids:
+            continue
+        ordered_editable_ids.append(mid)
+
+    # Rebuild legend: keep completed milestones in their original positions
+    new_ids: List[str] = []
+    project_start = next((m for m in milestones if m.get("type") == "project-start"), None)
+    if project_start:
+        new_ids.append(str(project_start["_id"]))
+
+    last_editable_idx: Optional[int] = None
+    for idx, m in enumerate(milestones):
+        mid = str(m["_id"])
+        if m.get("type") == "project-start":
+            continue
+        if mid in delete_ids:
+            continue
+        if m.get("status") == "completed":
+            continue
+        last_editable_idx = idx
+
+    editable_pos = 0
+    for idx, m in enumerate(milestones):
+        mid = str(m["_id"])
+        if m.get("type") == "project-start":
+            continue
+        if mid in delete_ids:
+            continue
+        if m.get("status") == "completed":
+            new_ids.append(mid)
+        else:
+            if editable_pos < len(ordered_editable_ids):
+                new_ids.append(ordered_editable_ids[editable_pos])
+                editable_pos += 1
+            else:
+                new_ids.append(mid)
+
+        if last_editable_idx is not None and idx == last_editable_idx and editable_pos < len(ordered_editable_ids):
+            new_ids.extend(ordered_editable_ids[editable_pos:])
+            editable_pos = len(ordered_editable_ids)
+
+    if last_editable_idx is None and editable_pos < len(ordered_editable_ids):
+        new_ids.extend(ordered_editable_ids[editable_pos:])
 
     # Perform deletions (pending/in_progress only)
     if delete_ids:
@@ -775,18 +814,73 @@ async def generate_milestones(
             raise HTTPException(status_code=500, detail="Failed to fetch milestone after insert/update.")
         return fresh
 
-    async def _clone_line(source_line_id: str, new_line_id: str, parent_line_id: Optional[str]):
+    async def _fetch_checkpoint_by_id(cp_id: Optional[str]) -> Optional[dict]:
+        if not cp_id:
+            return None
+        filters = []
+        try:
+            filters.append({"_id": ObjectId(cp_id), "username": username})
+        except Exception:
+            pass
+        filters.append({"_id": cp_id, "username": username})
+        for filt in filters:
+            doc = await db.checkpoints.find_one(filt)
+            if doc:
+                return doc
+        return None
+
+    async def _clone_line_prefix(
+        source_line_id: str,
+        new_line_id: str,
+        *,
+        parent_line_id: Optional[str],
+        branch_parent_checkpoint_id: Optional[str],
+    ):
         await _ensure_line_doc(db, new_line_id, parent_line_id=parent_line_id)
         src_line, src_ms = await _fetch_line_with_milestones(db, source_line_id)
         if not src_line or not src_ms:
             return
 
-        legend_ids = []
-        for it in src_ms:
+        legend = src_line.get("legend", []) or []
+        if not legend:
+            return
+
+        id2ms = {str(m["_id"]): m for m in src_ms}
+
+        cutoff_idx = None
+        if branch_parent_checkpoint_id:
+            for i, mid in enumerate(legend):
+                m = id2ms.get(str(mid))
+                if not m:
+                    continue
+                cps = [str(x) for x in (m.get("checkpoints") or [])]
+                if str(branch_parent_checkpoint_id) in cps:
+                    cutoff_idx = i
+                    break
+
+        if cutoff_idx is None:
+            ai = src_line.get("activeIndex")
+            if isinstance(ai, int) and 0 <= ai < len(legend):
+                cutoff_idx = ai
+
+        if cutoff_idx is None:
+            cutoff_idx = 0
+
+        prefix_ids = [str(x) for x in legend[: cutoff_idx + 1]]
+        legend_ids: List[str] = []
+        active_idx = None
+
+        for pid in prefix_ids:
+            it = id2ms.get(str(pid))
+            if not it:
+                continue
+            status = it.get("status", "pending")
+            if status == "pending":
+                continue
             fresh = await _upsert_ms(
                 it.get("title", ""),
                 it.get("description", ""),
-                status=it.get("status", "pending"),
+                status=status,
                 line_id=new_line_id,
                 reuse=False,
                 ms_type=it.get("type")
@@ -799,10 +893,12 @@ async def generate_milestones(
                 )
 
             legend_ids.append(str(fresh["_id"]))
+            if status == "in_progress" and active_idx is None:
+                active_idx = len(legend_ids) - 1
 
         await db.milestone_lines.update_one(
             {"lineId": new_line_id, "username": username},
-            {"$set": {"legend": legend_ids, "activeIndex": src_line.get("activeIndex", 0)}}
+            {"$set": {"legend": legend_ids, "activeIndex": active_idx if active_idx is not None else len(legend_ids)}}
         )
 
     async def _set_checkpoint_line(cp_id: Optional[str], line_id: str):
@@ -833,7 +929,18 @@ async def generate_milestones(
         target_line_id = await _allocate_next_line_id(db)
         await _ensure_line_doc(db, target_line_id, parent_line_id=parent_line_id)
         if parent_line_id:
-            await _clone_line(parent_line_id, target_line_id, parent_line_id=parent_line_id)
+            branch_parent_checkpoint_id = None
+            branch_checkpoint_id = getattr(req, "checkpointId", None)
+            if branch_checkpoint_id:
+                cp_doc = await _fetch_checkpoint_by_id(str(branch_checkpoint_id))
+                if cp_doc and cp_doc.get("parentId"):
+                    branch_parent_checkpoint_id = str(cp_doc.get("parentId"))
+            await _clone_line_prefix(
+                parent_line_id,
+                target_line_id,
+                parent_line_id=parent_line_id,
+                branch_parent_checkpoint_id=branch_parent_checkpoint_id,
+            )
     else:
         if getattr(req, "id", None):
             target_line_id = req.id

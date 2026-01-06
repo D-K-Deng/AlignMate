@@ -400,14 +400,22 @@ async def log_checkpoint_click(
     username: str = Depends(require_username),
 ):
     db = _db
+    now = datetime.utcnow()
+    last_click = await db.checkpoint_click_logs.find_one(
+        {"username": username},
+        sort=[("seq", -1)],
+    )
+    seq = int(last_click.get("seq") or 0) + 1 if last_click else 1
+
     doc = {
         "checkpointId": payload.checkpointId,
         "source": payload.source or "memotree",
         "username": username,
-        "timestamp": datetime.utcnow(),
+        "timestamp": now,
+        "seq": seq,
     }
     result = await db.checkpoint_click_logs.insert_one(doc)
-    return ApiResponse(success=True, data={"id": str(result.inserted_id)})
+    return ApiResponse(success=True, data={"id": str(result.inserted_id), "seq": seq})
 
 @router.get(
     "/checkpoints",

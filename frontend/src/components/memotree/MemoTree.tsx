@@ -244,7 +244,7 @@ export function MemoTree() {
                 >
                   {/* Checkpoint Node */}
                   <div
-                    className={`relative w-[31px] h-[31px] rounded-full cursor-pointer hover:scale-110 transition-all duration-200 ${
+                    className={`relative w-[31px] h-[31px] rounded-full cursor-pointer hover:scale-110 transition-all duration-200 group ${
                       checkpoint.isActive
                         ? isCurrentCheckpoint
                           ? 'bg-[radial-gradient(77.27%_77.27%_at_31.82%_22.73%,#CDCBFF_0%,#FFF4F4_100%)] ring-2 ring-[#D4FFA6] shadow-[0px_1px_8.9px_-4px_rgba(0,0,0,0.25)]'
@@ -252,8 +252,10 @@ export function MemoTree() {
                         : 'bg-[#9E9E9E] border-2 border-[#757575] shadow-[0px_1px_8.9px_-4px_rgba(0,0,0,0.25)]'
                     }`}
                     onClick={async () => await setCurrentCheckpoint(checkpoint.id)}
-                    title={checkpoint.title}
                   >
+                    <div className="absolute -top-6 right-1/2 translate-x-2 rounded-[4px] border border-[#9A7BFF] bg-white px-1 py-[2px] text-center text-[8px] text-black opacity-0 transition-opacity duration-150 group-hover:opacity-100 pointer-events-none whitespace-nowrap">
+                      {checkpoint.title}
+                    </div>
                     {/* Status indicators with smart positioning to avoid overlap */}
                     {(() => {
                       const indicators = []
