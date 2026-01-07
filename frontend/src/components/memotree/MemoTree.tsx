@@ -17,7 +17,14 @@ export function MemoTree() {
     showMilestones,
     toggleMilestonesVisibility
   } = useAppStore()
-  const openMilestoneEditor = useMilestoneEditorStore((state) => state.openEditor)
+  const { openMilestoneEditor, editorOverride } = useMilestoneEditorStore((state) => ({
+    openMilestoneEditor: state.openEditor,
+    editorOverride: {
+      isOpen: state.isOpen,
+      isBranch: state.isBranch,
+      checkpointId: state.checkpointId
+    }
+  }))
 
   // Pan state
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -56,26 +63,35 @@ export function MemoTree() {
   
   // Filter milestones to only show those belonging to current checkpoint's lineId
   const currentCheckpointLineId = useMemo(() => {
+    const resolveLineIdFromCheckpoint = (checkpointId: string | undefined | null) => {
+      if (!checkpointId) return null
+      const baseCheckpoint = checkpoints[checkpointId]
+      if (baseCheckpoint?.lineId) {
+        return baseCheckpoint.lineId
+      }
+      let parentId = baseCheckpoint?.parentId
+      while (parentId) {
+        const parentCheckpoint = checkpoints[parentId]
+        if (parentCheckpoint?.lineId) {
+          return parentCheckpoint.lineId
+        }
+        parentId = parentCheckpoint?.parentId
+      }
+      return null
+    }
+
+    if (editorOverride.isOpen && editorOverride.isBranch && editorOverride.checkpointId) {
+      const parentId = checkpoints[editorOverride.checkpointId]?.parentId
+      const parentLineId = resolveLineIdFromCheckpoint(parentId)
+      if (parentLineId) {
+        return parentLineId
+      }
+    }
+
     if (!currentCheckpointId) return null
     
-    // Get current checkpoint's lineId
-    const currentCheckpoint = checkpoints[currentCheckpointId]
-    if (currentCheckpoint?.lineId) {
-      return currentCheckpoint.lineId
-    }
-    
-    // If current checkpoint doesn't have lineId, traverse up to find one
-    let parentId = currentCheckpoint?.parentId
-    while (parentId) {
-      const parentCheckpoint = checkpoints[parentId]
-      if (parentCheckpoint?.lineId) {
-        return parentCheckpoint.lineId
-      }
-      parentId = parentCheckpoint?.parentId
-    }
-    
-    return null
-  }, [checkpoints, currentCheckpointId])
+    return resolveLineIdFromCheckpoint(currentCheckpointId)
+  }, [checkpoints, currentCheckpointId, editorOverride])
   
   const compareMilestoneOrder = (a: any, b: any) => {
     if (a.type === 'project-start') return -1
