@@ -6,7 +6,7 @@ import { consulterService } from './ConsulterService'
 import { checkpointService } from './CheckpointService'
 import { milestoneService } from './MilestoneService'
 import { serviceLogger } from './logger'
-import { ServiceException, GenerateExpressionResponse, AcceptExpressionRequest, AcceptExpressionResponse, GenerateMilestonesResponse, BulkEditMilestonesRequest, BulkEditMilestonesResponse, AiSuggestedApplyRequest, AiSuggestedApplyResponse, AiSuggestedCancelRequest, AiSuggestedCancelResponse } from './types'
+import { ServiceException, GenerateExpressionResponse, AcceptExpressionRequest, AcceptExpressionResponse, GenerateMilestonesResponse, BulkEditMilestonesRequest, BulkEditMilestonesResponse, AiSuggestedApplyRequest, AiSuggestedApplyResponse, AiSuggestedCancelRequest, AiSuggestedCancelResponse, AiSuggestedUpdateCheckpointRequest, AiSuggestedUpdateCheckpointResponse } from './types'
 
 export class ServiceAdapter {
   /**
@@ -384,6 +384,23 @@ export class ServiceAdapter {
       return response
     } catch (error) {
       serviceLogger.error('ServiceAdapter', 'cancelAiSuggested', 'Failed to cancel AI suggested milestones', error as Error)
+      throw error
+    }
+  }
+
+  /**
+   * Update AI-suggested draft checkpoint association
+   */
+  async updateAiSuggestedCheckpoint(
+    request: AiSuggestedUpdateCheckpointRequest
+  ): Promise<AiSuggestedUpdateCheckpointResponse> {
+    try {
+      serviceLogger.info('ServiceAdapter', 'updateAiSuggestedCheckpoint', `Updating AI suggested draft ${request.draftId}`)
+      const response = await milestoneService.updateAiSuggestedCheckpoint(request)
+      serviceLogger.info('ServiceAdapter', 'updateAiSuggestedCheckpoint', `Updated AI suggested draft ${response.draftId}`)
+      return response
+    } catch (error) {
+      serviceLogger.error('ServiceAdapter', 'updateAiSuggestedCheckpoint', 'Failed to update AI suggested checkpoint', error as Error)
       throw error
     }
   }

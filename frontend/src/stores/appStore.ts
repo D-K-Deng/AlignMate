@@ -139,7 +139,9 @@ export const useAppStore = create<AppState & AppActions>()(
     const promptMilestoneEditor = (
       lineId?: string,
       generated?: Array<{ _id: string; title: string; description: string; status?: string; type?: string }>,
-      draftId?: string
+      draftId?: string,
+      checkpointId?: string,
+      isBranch?: boolean
     ) => {
       if (!lineId || !generated || generated.length === 0) {
         return
@@ -149,6 +151,8 @@ export const useAppStore = create<AppState & AppActions>()(
         lineId,
         trigger: 'passive',
         draftId,
+        checkpointId,
+        isBranch,
         initialMilestones: generated,
         onApply: async (response) => {
           get().updateMilestonesFromGeneration(response.milestones)
@@ -400,7 +404,13 @@ export const useAppStore = create<AppState & AppActions>()(
               // Then update generated milestones to store (this will merge with existing milestones)
               get().updateMilestonesFromGeneration(initialMilestoneResponse.milestones)
             }
-            promptMilestoneEditor(initialMilestoneResponse.id, initialMilestoneResponse.milestones, initialMilestoneResponse.draftId)
+            promptMilestoneEditor(
+              initialMilestoneResponse.id,
+              initialMilestoneResponse.milestones,
+              initialMilestoneResponse.draftId,
+              conversationCheckpoint.id,
+              false
+            )
 
             // Step 5: Move AI placeholder from immediateMessages to checkpoint
             // (AI placeholder was already created in sendMessage for instant typing indicator)
@@ -513,6 +523,10 @@ export const useAppStore = create<AppState & AppActions>()(
           false,
           checkpointId
         )
+        console.log(
+          'Milestone generation result',
+          { checkpointId, senderLineId, responseLineId: milestoneResponse?.id }
+        )
         const isDraft = milestoneResponse.draftState === 'draft' && milestoneResponse.draftId
         if (!isDraft) {
           get().updateMilestonesFromGeneration(milestoneResponse.milestones)
@@ -549,11 +563,27 @@ export const useAppStore = create<AppState & AppActions>()(
         get().addCheckpointFromGeneration(createdCheckpoint)
 
         const isDraft = milestoneResponse?.draftState === 'draft' && milestoneResponse?.draftId
+        if (isDraft && milestoneResponse?.draftId) {
+          try {
+            await serviceAdapter.updateAiSuggestedCheckpoint({
+              draftId: milestoneResponse.draftId,
+              checkpointId: createdCheckpoint.id
+            })
+          } catch (error) {
+            console.warn('Failed to update AI suggested checkpoint:', error)
+          }
+        }
         if (milestoneResponse && (isDraft || createdCheckpoint)) {
-          promptMilestoneEditor(milestoneResponse.id, milestoneResponse.milestones, milestoneResponse.draftId)
+          promptMilestoneEditor(
+            milestoneResponse.id,
+            milestoneResponse.milestones,
+            milestoneResponse.draftId,
+            createdCheckpoint?.id || checkpointId,
+            false
+          )
         }
 
-        if (lineId) {
+        if (lineId && !isDraft) {
           try {
             const attachResponse = await serviceAdapter.generateMilestones(
               '',
@@ -781,7 +811,13 @@ export const useAppStore = create<AppState & AppActions>()(
           if (!isDraft) {
             get().updateMilestonesFromGeneration(milestoneResponse.milestones)
           }
-          promptMilestoneEditor(milestoneResponse.id, milestoneResponse.milestones, milestoneResponse.draftId)
+          promptMilestoneEditor(
+            milestoneResponse.id,
+            milestoneResponse.milestones,
+            milestoneResponse.draftId,
+            backendCheckpoint.id,
+            true
+          )
         } catch (error) {
           console.warn('Failed to generate milestones for branch checkpoint:', error)
           // Continue without failing the branch checkpoint creation

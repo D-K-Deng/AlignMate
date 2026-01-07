@@ -165,6 +165,15 @@ export interface AiSuggestedCancelResponse {
   draftState: 'canceled'
 }
 
+export interface AiSuggestedUpdateCheckpointRequest {
+  draftId: string
+  checkpointId: string
+}
+
+export interface AiSuggestedUpdateCheckpointResponse {
+  draftId: string
+}
+
 export interface BulkEditMilestonesRequest {
   lineId: string
   items: Array<{

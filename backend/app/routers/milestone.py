@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional, Tuple
-from ..schemas import ApiResponse, MilestoneGenerationRequest, BulkEditMilestonesRequest, AiSuggestedCancelRequest, AiSuggestedApplyRequest
+from ..schemas import ApiResponse, MilestoneGenerationRequest, BulkEditMilestonesRequest, AiSuggestedCancelRequest, AiSuggestedApplyRequest, AiSuggestedUpdateCheckpointRequest
 from ..crud import get_milestones, create_milestone
 from bson import ObjectId
 from datetime import datetime
@@ -637,6 +637,31 @@ async def cancel_ai_suggested(
         raise HTTPException(status_code=404, detail="Draft not found.")
     return ApiResponse(success=True, data={"draftId": req.draftId, "draftState": "canceled"})
 
+@router.post("/milestones/ai-suggested/update-checkpoint", response_model=ApiResponse)
+async def update_ai_suggested_checkpoint(
+    req: AiSuggestedUpdateCheckpointRequest,
+    username: str = Depends(require_username),
+):
+    db = _db
+    try:
+        draft_oid = ObjectId(req.draftId)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid draftId.")
+    draft_doc = await db.milestone_backup.find_one(
+        {"_id": draft_oid, "username": username, "source": "ai-suggested", "state": "draft"}
+    )
+    if not draft_doc:
+        raise HTTPException(status_code=404, detail="Draft not found or already finalized.")
+    doc = await _update_ai_suggested_log(
+        db,
+        draft_id=req.draftId,
+        username=username,
+        updates={"applyContext.checkpointId": str(req.checkpointId)}
+    )
+    if not doc:
+        raise HTTPException(status_code=404, detail="Draft not found.")
+    return ApiResponse(success=True, data={"draftId": req.draftId})
+
 @router.post("/milestones/generate", response_model=ApiResponse)
 async def generate_milestones(
     req: MilestoneGenerationRequest,
@@ -752,6 +777,12 @@ async def generate_milestones(
         checkpoints: Optional[List[str]] = None
     ):
         from bson import ObjectId as _OID
+        def _reuse_key():
+            key = {"title": title, "lineId": line_id, "username": username, "description": desc}
+            if ms_type is not None:
+                key["type"] = ms_type
+            return key
+
         def _to_oid(v):
             if isinstance(v, _OID):
                 return v
@@ -765,7 +796,7 @@ async def generate_milestones(
         oid = None
         if reuse:
             existing = await db.milestones.find_one(
-                {"title": title, "lineId": line_id, "username": username}
+                _reuse_key()
             )
             if existing:
                 oid = existing["_id"]
@@ -806,7 +837,7 @@ async def generate_milestones(
             )
             key = {"_id": _to_oid(oid), "username": username}
         else:
-            key = {"title": title, "lineId": line_id, "username": username}
+            key = _reuse_key()
             await db.milestones.update_one(key, update_doc, upsert=True)
 
         fresh = await db.milestones.find_one(key)
@@ -866,17 +897,61 @@ async def generate_milestones(
         if cutoff_idx is None:
             cutoff_idx = 0
 
-        prefix_ids = [str(x) for x in legend[: cutoff_idx + 1]]
+        cutoff_ms = id2ms.get(str(legend[cutoff_idx]))
+        if cutoff_ms and cutoff_ms.get("type") == "project-start":
+            prefix_ids = [str(x) for x in legend[: cutoff_idx + 1]]
+            legend_ids: List[str] = []
+            active_idx = None
+
+            for pid in prefix_ids:
+                it = id2ms.get(str(pid))
+                if not it:
+                    continue
+                status = it.get("status", "pending")
+                if status == "pending":
+                    continue
+                fresh = await _upsert_ms(
+                    it.get("title", ""),
+                    it.get("description", ""),
+                    status=status,
+                    line_id=new_line_id,
+                    reuse=False,
+                    ms_type=it.get("type")
+                )
+                cps = [str(x) for x in (it.get("checkpoints") or [])]
+                if cps:
+                    await db.milestones.update_one(
+                        {"_id": fresh["_id"], "username": username},
+                        {"$set": {"checkpoints": cps}}
+                    )
+
+                legend_ids.append(str(fresh["_id"]))
+                if status == "in_progress" and active_idx is None:
+                    active_idx = len(legend_ids) - 1
+
+            await db.milestone_lines.update_one(
+                {"lineId": new_line_id, "username": username},
+                {"$set": {"legend": legend_ids, "activeIndex": active_idx if active_idx is not None else len(legend_ids)}}
+            )
+            return
+
         legend_ids: List[str] = []
         active_idx = None
+        new_ids_by_index: List[Optional[str]] = []
 
-        for pid in prefix_ids:
-            it = id2ms.get(str(pid))
+        for i, mid in enumerate(legend):
+            it = id2ms.get(str(mid))
             if not it:
+                new_ids_by_index.append(None)
                 continue
-            status = it.get("status", "pending")
-            if status == "pending":
-                continue
+
+            if i < cutoff_idx:
+                status = "completed"
+            elif i == cutoff_idx:
+                status = it.get("status", "pending")
+            else:
+                status = "pending"
+
             fresh = await _upsert_ms(
                 it.get("title", ""),
                 it.get("description", ""),
@@ -885,16 +960,41 @@ async def generate_milestones(
                 reuse=False,
                 ms_type=it.get("type")
             )
-            cps = [str(x) for x in (it.get("checkpoints") or [])]
-            if cps:
-                await db.milestones.update_one(
-                    {"_id": fresh["_id"], "username": username},
-                    {"$set": {"checkpoints": cps}}
-                )
+            if i <= cutoff_idx:
+                cps = [str(x) for x in (it.get("checkpoints") or [])]
+                if cps:
+                    await db.milestones.update_one(
+                        {"_id": fresh["_id"], "username": username},
+                        {"$set": {"checkpoints": cps}}
+                    )
 
             legend_ids.append(str(fresh["_id"]))
+            new_ids_by_index.append(str(fresh["_id"]))
             if status == "in_progress" and active_idx is None:
                 active_idx = len(legend_ids) - 1
+
+        if active_idx is None:
+            candidate_idx = None
+            for i in range(cutoff_idx + 1, len(legend)):
+                src_it = id2ms.get(str(legend[i]))
+                if not src_it:
+                    continue
+                if src_it.get("type") == "project-start":
+                    continue
+                candidate_idx = i
+                break
+
+            if candidate_idx is not None:
+                new_id = new_ids_by_index[candidate_idx]
+                if new_id:
+                    await db.milestones.update_one(
+                        {"_id": ObjectId(new_id), "username": username},
+                        {"$set": {"status": "in_progress"}}
+                    )
+                    try:
+                        active_idx = legend_ids.index(new_id)
+                    except ValueError:
+                        active_idx = None
 
         await db.milestone_lines.update_one(
             {"lineId": new_line_id, "username": username},
@@ -1174,6 +1274,18 @@ async def generate_milestones(
                     state="draft",
                     apply_context=apply_context,
                 )
+
+                if is_branch:
+                    cpid = getattr(req, "checkpointId", None)
+                    if cpid and current_ms:
+                        cpid = str(cpid)
+                        await db.milestones.update_one(
+                            {"_id": current_ms["_id"], "username": username},
+                            {"$addToSet": {"checkpoints": cpid}}
+                        )
+                        current_ms.setdefault("checkpoints", [])
+                        if cpid not in current_ms["checkpoints"]:
+                            current_ms["checkpoints"].append(cpid)
 
                 return ApiResponse(success=True, data={
                     "id": target_line_id,

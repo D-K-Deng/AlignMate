@@ -138,6 +138,10 @@ class AiSuggestedApplyRequest(BaseModel):
     items: List[MilestoneEditItem]
     deleteIds: Optional[List[str]] = None
 
+class AiSuggestedUpdateCheckpointRequest(BaseModel):
+    draftId: str
+    checkpointId: str
+
 
 class UserLoginRequest(BaseModel):
     username: str

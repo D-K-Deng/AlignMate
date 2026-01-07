@@ -10,6 +10,8 @@ import {
   AiSuggestedApplyResponse,
   AiSuggestedCancelRequest,
   AiSuggestedCancelResponse,
+  AiSuggestedUpdateCheckpointRequest,
+  AiSuggestedUpdateCheckpointResponse,
   ServiceException 
 } from './types'
 
@@ -252,6 +254,26 @@ export class MilestoneService {
       return response.data
     } catch (error) {
       console.error('MilestoneService.cancelAiSuggested error:', error)
+      throw error
+    }
+  }
+
+  /**
+   * Update checkpointId on an AI-suggested milestone draft
+   */
+  async updateAiSuggestedCheckpoint(
+    request: AiSuggestedUpdateCheckpointRequest
+  ): Promise<AiSuggestedUpdateCheckpointResponse> {
+    try {
+      const response = await apiClient.post<any>('/milestones/ai-suggested/update-checkpoint', request)
+
+      if (!response.success) {
+        throw new ServiceException('UPDATE_AI_SUGGESTED_CHECKPOINT_FAILED', response.message || 'Failed to update AI suggested checkpoint')
+      }
+
+      return response.data
+    } catch (error) {
+      console.error('MilestoneService.updateAiSuggestedCheckpoint error:', error)
       throw error
     }
   }

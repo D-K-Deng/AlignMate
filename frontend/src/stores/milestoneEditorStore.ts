@@ -30,6 +30,8 @@ interface OpenEditorOptions {
   lineId: string
   trigger: EditorTrigger
   draftId?: string
+  checkpointId?: string
+  isBranch?: boolean
   initialMilestones?: RawMilestone[]
   onApply?: (response: { id: string; milestones: GenerateMilestonesResponse['milestones'] }) => void | Promise<void>
 }
@@ -41,6 +43,8 @@ interface MilestoneEditorState {
   trigger?: EditorTrigger
   lineId?: string
   draftId?: string
+  checkpointId?: string
+  isBranch?: boolean
   items: EditorItem[]
   deleteIds: string[]
   error?: string
@@ -94,19 +98,20 @@ export const useMilestoneEditorStore = create<MilestoneEditorState>((set, get) =
   error: undefined,
   onApply: undefined,
 
-  async openEditor({ lineId, trigger, draftId, initialMilestones, onApply }: OpenEditorOptions) {
+  async openEditor({ lineId, trigger, draftId, checkpointId, isBranch, initialMilestones, onApply }: OpenEditorOptions) {
     set({
       isOpen: true,
       loading: !initialMilestones,
       trigger,
       lineId,
       draftId,
+      checkpointId,
+      isBranch,
       deleteIds: [],
       error: undefined,
       onApply,
       items: initialMilestones ? toEditorItems(initialMilestones) : []
     })
-
     if (!initialMilestones) {
       try {
         const { serviceAdapter } = await import('@/services')
@@ -146,12 +151,14 @@ export const useMilestoneEditorStore = create<MilestoneEditorState>((set, get) =
       onApply: undefined,
       lineId: undefined,
       draftId: undefined,
+      checkpointId: undefined,
+      isBranch: undefined,
       trigger: undefined
     })
   },
 
   async cancelDraft() {
-    const { draftId, closeEditor } = get()
+    const { draftId, closeEditor, lineId, checkpointId, isBranch } = get()
     if (!draftId) {
       closeEditor()
       return
@@ -159,10 +166,21 @@ export const useMilestoneEditorStore = create<MilestoneEditorState>((set, get) =
     try {
       const { serviceAdapter } = await import('@/services')
       await serviceAdapter.cancelAiSuggested({ draftId })
+      if (lineId && checkpointId && !isBranch) {
+        await serviceAdapter.generateMilestones('', lineId, false, checkpointId)
+      }
     } catch (error) {
       console.error('Failed to cancel AI suggested draft:', error)
     } finally {
       closeEditor()
+      if (lineId) {
+        try {
+          const { useAppStore } = await import('@/stores/appStore')
+          await useAppStore.getState().syncMilestonesWithPreservation()
+        } catch (error) {
+          console.error('Failed to sync milestones after cancel:', error)
+        }
+      }
     }
   },
 
