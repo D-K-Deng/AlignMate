@@ -136,7 +136,8 @@ export class MilestoneService {
         milestones: completeMilestones,
         currentInProgress: responseData.currentInProgress,
         draftId: responseData.draftId,
-        draftState: responseData.draftState
+        draftState: responseData.draftState,
+        action: responseData.action
       }
     } catch (error) {
       console.error('MilestoneService.generateMilestones error:', error)

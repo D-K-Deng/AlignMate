@@ -994,6 +994,7 @@ async def generate_milestones(
     non_project_milestones = [m for m in milestones if m.get("type") != "project-start"]
 
     did_generate = False
+    action = "no"
     if not non_project_milestones:
         gen_messages = [
             {"role": "system", "content":
@@ -1026,6 +1027,7 @@ async def generate_milestones(
         )
         line_doc, milestones = await _fetch_line_with_milestones(db, target_line_id)
         did_generate = True
+        action = "created"
 
     if did_generate:
         cur_idx = next((i for i, m in enumerate(milestones) if m.get("status") == "in_progress"), None)
@@ -1059,6 +1061,7 @@ async def generate_milestones(
             "milestones": _to_plain(_annotate_order(milestones)),
             "currentInProgress": _to_plain(cur_ms),
             "draftState": "applied",
+            "action": action,
         })
 
     current_index = next((i for i, m in enumerate(milestones) if m.get("status") == "in_progress"), None)
@@ -1070,7 +1073,12 @@ async def generate_milestones(
             current_index = pending_index
 
     if current_index is None:
-        return ApiResponse(success=True, data={"id": target_line_id, "milestones": _to_plain(milestones), "currentInProgress": None})
+        return ApiResponse(success=True, data={
+            "id": target_line_id,
+            "milestones": _to_plain(milestones),
+            "currentInProgress": None,
+            "action": action,
+        })
 
     current_ms = milestones[current_index]
     done_prefix = milestones[:current_index]
@@ -1103,6 +1111,7 @@ async def generate_milestones(
             action = "completed" if bool(result["completed_current"]) else "no"
         if action not in ("no", "completed", "pivot"):
             raise HTTPException(status_code=500, detail=f"AI JSON invalid 'action': {result}")
+        action = str(action).lower()
 
         if action == "completed":
             await db.milestones.update_one({"_id": current_ms["_id"]}, {"$set": {"status": "completed"}})
@@ -1172,6 +1181,7 @@ async def generate_milestones(
                     "currentInProgress": _to_plain(current_ms),
                     "draftId": draft_id,
                     "draftState": "draft",
+                    "action": "pivot",
                 })
 
 
@@ -1196,5 +1206,6 @@ async def generate_milestones(
     return ApiResponse(success=True, data={
         "id": target_line_id,
         "milestones": _to_plain(_annotate_order(milestones)),
-        "currentInProgress": _to_plain(cur_ms)
+        "currentInProgress": _to_plain(cur_ms),
+        "action": action,
     })

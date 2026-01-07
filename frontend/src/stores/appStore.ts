@@ -500,64 +500,86 @@ export const useAppStore = create<AppState & AppActions>()(
     handleRegularMessage: async (content: string, checkpointId: string, userMessage: Message, aiMessageId: string) => {
       const { serviceAdapter } = await import('@/services')
       
-      // Step 1: Try to generate new checkpoint first to determine final destination
-      const checkpointResponse = await serviceAdapter.createCheckpointFromMessage(content, checkpointId)
+      const currentState = get()
+      const senderCheckpoint = currentState.checkpoints[checkpointId]
+      const senderLineId = senderCheckpoint?.lineId
+
+      // Step 1: Generate milestones first to decide checkpoint creation path
+      let milestoneResponse = null as Awaited<ReturnType<typeof serviceAdapter.generateMilestones>> | null
+      try {
+        milestoneResponse = await serviceAdapter.generateMilestones(
+          content.trim(),
+          senderLineId,
+          false,
+          checkpointId
+        )
+        const isDraft = milestoneResponse.draftState === 'draft' && milestoneResponse.draftId
+        if (!isDraft) {
+          get().updateMilestonesFromGeneration(milestoneResponse.milestones)
+        }
+      } catch (error) {
+        console.warn('Failed to generate milestones for message:', error)
+      }
+
+      const forceCreateCheckpoint = milestoneResponse?.action === 'completed' || milestoneResponse?.action === 'pivot'
+      let createdCheckpoint: Checkpoint | null = null
+
+      // Step 2: Create checkpoint based on milestone action or AI decision
+      if (forceCreateCheckpoint) {
+        createdCheckpoint = await serviceAdapter.createCheckpoint(
+          'New Checkpoint',
+          undefined,
+          'normal',
+          checkpointId
+        )
+      } else {
+        const checkpointResponse = await serviceAdapter.createCheckpointFromMessage(content, checkpointId)
+        createdCheckpoint = checkpointResponse.checkpoint
+      }
+
+      // Step 3: Determine target checkpoint (new one if created, otherwise current)
+      const targetCheckpointId = createdCheckpoint ? createdCheckpoint.id : checkpointId
       
-      // Step 2: Determine target checkpoint (new one if AI created it, otherwise current)
-      const targetCheckpointId = checkpointResponse.checkpoint ? checkpointResponse.checkpoint.id : checkpointId
-      
-      // Step 3: If new checkpoint was created, add it to store first
-      if (checkpointResponse.checkpoint) {
-        get().addCheckpointFromGeneration(checkpointResponse.checkpoint)
-        
-        // Generate milestone for new checkpoint
-        try {
-          const newCheckpoint = checkpointResponse.checkpoint
-          const isBranch = newCheckpoint.type === 'branch'
-          
-          const currentState = get()
-          const parentCheckpoint = newCheckpoint.parentId ? currentState.checkpoints[newCheckpoint.parentId] : null
-          const parentLineId = parentCheckpoint?.lineId
-          
-          const milestoneResponse = await serviceAdapter.generateMilestones(
-            content.trim(), 
-            parentLineId,
-            isBranch, 
-            newCheckpoint.id
-          )
-          
-          if (milestoneResponse.id) {
-            set(state => ({
-              checkpoints: {
-                ...state.checkpoints,
-                [newCheckpoint.id]: {
-                  ...state.checkpoints[newCheckpoint.id],
-                  lineId: milestoneResponse.id
-                }
-              }
-            }))
-          }
-          
-          const isDraft = milestoneResponse.draftState === 'draft' && milestoneResponse.draftId
-          if (!isDraft) {
-            get().updateMilestonesFromGeneration(milestoneResponse.milestones)
-          }
+      // Step 4: If new checkpoint was created, add it to store first
+      if (createdCheckpoint) {
+        const lineId = milestoneResponse?.id || senderLineId
+        if (lineId) {
+          createdCheckpoint.lineId = lineId
+        }
+        get().addCheckpointFromGeneration(createdCheckpoint)
+
+        const isDraft = milestoneResponse?.draftState === 'draft' && milestoneResponse?.draftId
+        if (milestoneResponse && (isDraft || createdCheckpoint)) {
           promptMilestoneEditor(milestoneResponse.id, milestoneResponse.milestones, milestoneResponse.draftId)
-        } catch (error) {
-          console.warn('Failed to generate milestones after checkpoint creation:', error)
+        }
+
+        if (lineId) {
+          try {
+            const attachResponse = await serviceAdapter.generateMilestones(
+              '',
+              lineId,
+              false,
+              createdCheckpoint.id
+            )
+            if (attachResponse?.milestones?.length) {
+              get().updateMilestonesFromGeneration(attachResponse.milestones)
+            }
+          } catch (error) {
+            console.warn('Failed to attach new checkpoint to in-progress milestone:', error)
+          }
         }
       }
       
-      // Step 4: Move AI placeholder from immediateMessages to checkpoint
+      // Step 5: Move AI placeholder from immediateMessages to checkpoint
       // (AI placeholder was already created in sendMessage for instant typing indicator)
       const currentImmediateMessages = get().immediateMessages
       const aiPlaceholder = currentImmediateMessages.find(m => m.id === aiMessageId)
 
-      // Step 5: Send message to final target checkpoint with streaming
-      const senderLineId = get().checkpoints[checkpointId]?.lineId || '1'
+      // Step 6: Send message to final target checkpoint with streaming
+      const lineIdForChat = milestoneResponse?.id || senderLineId || '1'
       await serviceAdapter.sendChatMessage(
         targetCheckpointId,
-        senderLineId, // Use sender checkpoint lineId
+        lineIdForChat, // Use current lineId for message context
         content,
         (backendUserMessage) => {
           // Use backend userMessage (contains _id and processed content)
@@ -614,10 +636,9 @@ export const useAppStore = create<AppState & AppActions>()(
         }
       )
       
-      // Step 5: If new checkpoint was created, update parent checkpoint summary
-      if (checkpointResponse.checkpoint) {
-        const newCheckpoint = checkpointResponse.checkpoint
-        const parentCheckpointId = newCheckpoint.parentId
+      // Step 7: If new checkpoint was created, update parent checkpoint summary
+      if (createdCheckpoint) {
+        const parentCheckpointId = createdCheckpoint.parentId
         
         if (parentCheckpointId) {
           // Fire and forget - update parent checkpoint summary 

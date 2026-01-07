@@ -128,6 +128,7 @@ export interface GenerateMilestonesResponse {
   id?: string // lineId returned by backend
   draftId?: string
   draftState?: 'draft' | 'applied' | 'canceled'
+  action?: 'no' | 'completed' | 'pivot' | 'created'
   milestones: Array<{
     _id: string
     title: string
