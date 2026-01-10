@@ -1302,7 +1302,7 @@ async def generate_milestones(
     cur_idx = next((i for i, m in enumerate(milestones) if m.get("status") == "in_progress"), None)
     cur_ms = milestones[cur_idx] if cur_idx is not None else None
     cpid = getattr(req, "checkpointId", None)
-    if cpid and cur_ms:
+    if action != "completed" and cpid and cur_ms:
         cpid = str(cpid)
         await db.milestones.update_one({"_id": cur_ms["_id"]}, {"$addToSet": {"checkpoints": cpid}})
         cur_ms.setdefault("checkpoints", [])

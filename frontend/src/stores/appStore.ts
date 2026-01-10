@@ -573,7 +573,7 @@ export const useAppStore = create<AppState & AppActions>()(
             console.warn('Failed to update AI suggested checkpoint:', error)
           }
         }
-        if (milestoneResponse && (isDraft || createdCheckpoint)) {
+        if (milestoneResponse && isDraft) {
           promptMilestoneEditor(
             milestoneResponse.id,
             milestoneResponse.milestones,
