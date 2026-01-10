@@ -3,7 +3,7 @@ import os
 import requests
 from datetime import datetime
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import List, Optional
 
 from ..crud import (
@@ -694,7 +694,7 @@ async def generate_checkpoint_dot(
             "summary": content_raw
         })
 
-@router.post("/checkpoints/summary", status_code=204)
+@router.post("/checkpoints/summary", response_model=ApiResponse)
 async def summarize_checkpoint(
     req: CheckpointSummaryRequest,
     username: str = Depends(require_username),
@@ -705,7 +705,7 @@ async def summarize_checkpoint(
       1) 读取该 checkpoint 下所有 messages
       2) 调用模型生成 JSON: {"summary":"<=10字", "intention":"较详细意图"}
       3) 回写 checkpoints: title=summary, summary=intention
-    成功: 204 No Content（不返回任何内容）
+    成功: 返回更新后的 checkpoint
     """
 
     checkpoint_id = req.checkpointId
@@ -780,6 +780,7 @@ async def summarize_checkpoint(
         filt = {"_id": checkpoint_id, "username": username}
 
     res = await db.checkpoints.update_one(filt, {"$set": {"title": summary, "summary": intention}})
+    updated_doc = None
     if res.matched_count == 0:
         try:
             alt = (
@@ -788,9 +789,15 @@ async def summarize_checkpoint(
                 else {"_id": ObjectId(checkpoint_id), "username": username}
             )
             await db.checkpoints.update_one(alt, {"$set": {"title": summary, "summary": intention}})
+            updated_doc = await db.checkpoints.find_one(alt)
         except Exception:
             pass
-    return Response(status_code=204)
+    if not updated_doc:
+        updated_doc = await db.checkpoints.find_one(filt)
+    if not updated_doc:
+        return ApiResponse(success=True, data=None)
+    updated_doc["_id"] = str(updated_doc["_id"])
+    return ApiResponse(success=True, data=updated_doc)
 
 @router.get(
     "/checkpoints/{checkpoint_id}/aggregated-messages",

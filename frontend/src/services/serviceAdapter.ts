@@ -280,18 +280,19 @@ export class ServiceAdapter {
   /**
    * Update parent checkpoint summary after creating new checkpoint
    */
-  async updateCheckpointSummary(parentId: string): Promise<void> {
+  async updateCheckpointSummary(parentId: string): Promise<Checkpoint | null> {
     try {
       serviceLogger.info('ServiceAdapter', 'updateCheckpointSummary', `Updating parent checkpoint: ${parentId}`)
       
-      // Fire and forget operation
-      await checkpointService.updateCheckpointSummary(parentId)
+      const updatedCheckpoint = await checkpointService.updateCheckpointSummary(parentId)
       
-      serviceLogger.info('ServiceAdapter', 'updateCheckpointSummary', `Parent checkpoint update initiated: ${parentId}`)
+      serviceLogger.info('ServiceAdapter', 'updateCheckpointSummary', `Parent checkpoint update completed: ${parentId}`)
+      return updatedCheckpoint
     } catch (error) {
       serviceLogger.error('ServiceAdapter', 'updateCheckpointSummary', 'Failed to update parent checkpoint', error as Error)
       // Don't throw error - this is a non-critical operation
       console.warn('Failed to update parent checkpoint, continuing...', error)
+      return null
     }
   }
 
