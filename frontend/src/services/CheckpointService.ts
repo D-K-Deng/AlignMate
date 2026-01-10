@@ -327,7 +327,7 @@ export class CheckpointService {
   /**
    * Update parent checkpoint summary and title after creating new checkpoint
    */
-  async updateCheckpointSummary(parentId: string): Promise<void> {
+  async updateCheckpointSummary(parentId: string): Promise<Checkpoint | null> {
     const request: UpdateCheckpointSummaryRequest = {
       checkpointId:parentId
     }
@@ -335,17 +335,29 @@ export class CheckpointService {
     try {
       if (apiClient.isMockMode()) {
         await this.mockUpdateCheckpointSummary(request)
-        return
+        return null
       }
 
-      // Fire and forget - don't handle response
-      await apiClient.post(`/checkpoints/summary`, request)
+      const response = await apiClient.post<Checkpoint | null>(`/checkpoints/summary`, request)
+      if (!response.success) {
+        throw new ServiceException('UPDATE_CHECKPOINT_SUMMARY_FAILED', response.message || 'Failed to update checkpoint summary')
+      }
+
+      const rawCheckpoint = response.data as any
+      if (!rawCheckpoint) return null
+      return {
+        ...rawCheckpoint,
+        id: rawCheckpoint._id || rawCheckpoint.id,
+        _id: undefined
+      }
       
     } catch (error) {
       console.error('CheckpointService.updateCheckpointSummary error:', error)
       // Don't throw - this is non-critical
+      return null
     }
   }
+
 
 
   // ===== MOCK IMPLEMENTATIONS =====

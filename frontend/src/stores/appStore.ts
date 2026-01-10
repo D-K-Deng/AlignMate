@@ -573,7 +573,7 @@ export const useAppStore = create<AppState & AppActions>()(
             console.warn('Failed to update AI suggested checkpoint:', error)
           }
         }
-        if (milestoneResponse && (isDraft || createdCheckpoint)) {
+        if (milestoneResponse && isDraft) {
           promptMilestoneEditor(
             milestoneResponse.id,
             milestoneResponse.milestones,
@@ -671,8 +671,26 @@ export const useAppStore = create<AppState & AppActions>()(
         const parentCheckpointId = createdCheckpoint.parentId
         
         if (parentCheckpointId) {
-          // Fire and forget - update parent checkpoint summary 
-          await serviceAdapter.updateCheckpointSummary(parentCheckpointId)
+          // Update parent checkpoint summary and refresh parent data
+          const updatedParent = await serviceAdapter.updateCheckpointSummary(parentCheckpointId)
+          if (updatedParent) {
+            set((state) => {
+              const existing = state.checkpoints[parentCheckpointId]
+              if (!existing) return state
+              return {
+                checkpoints: {
+                  ...state.checkpoints,
+                  [parentCheckpointId]: {
+                    ...existing,
+                    title: updatedParent.title !== undefined ? updatedParent.title : existing.title,
+                    summary: updatedParent.summary !== undefined ? updatedParent.summary : existing.summary,
+                    description: updatedParent.description !== undefined ? updatedParent.description : existing.description,
+                    lineId: updatedParent.lineId !== undefined ? updatedParent.lineId : existing.lineId
+                  }
+                }
+              }
+            })
+          }
         }
       }
     },
@@ -826,8 +844,26 @@ export const useAppStore = create<AppState & AppActions>()(
         get().recalculateLayout()
         get().saveToStorage()
         
-        // Step 5: Update parent checkpoint summary (fire and forget)
-        await serviceAdapter.updateCheckpointSummary(parentId)
+        // Step 5: Update parent checkpoint summary and refresh parent data
+        const updatedParent = await serviceAdapter.updateCheckpointSummary(parentId)
+        if (updatedParent) {
+          set((state) => {
+            const existing = state.checkpoints[parentId]
+            if (!existing) return state
+            return {
+              checkpoints: {
+                ...state.checkpoints,
+                [parentId]: {
+                  ...existing,
+                  title: updatedParent.title !== undefined ? updatedParent.title : existing.title,
+                  summary: updatedParent.summary !== undefined ? updatedParent.summary : existing.summary,
+                  description: updatedParent.description !== undefined ? updatedParent.description : existing.description,
+                  lineId: updatedParent.lineId !== undefined ? updatedParent.lineId : existing.lineId
+                }
+              }
+            }
+          })
+        }
         
         // Return the real backend ID for message sending
         return backendCheckpoint.id
