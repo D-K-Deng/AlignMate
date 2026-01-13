@@ -146,22 +146,12 @@ async def generate_expression(
         raise HTTPException(status_code=500, detail=f"Generate API error: {e}")
 
     conv_id = f"consulter-{datetime.now(timezone.utc).timestamp()}"
-    ai_msg = Message(
-        checkpointId=req.checkpointId,
-        type="ai",
-        content=expression,
-        timestamp=datetime.now(timezone.utc),
-        username=username,
-    )
-    await create_message(ai_msg, username=username)
-    
     await db.consulter_logs.insert_one({
         "type": "generate",
         "ok": True,
         "request": _to_plain(req.model_dump()),
         "response": expression,
         "conversationId": conv_id,
-        "linkedMessageId": getattr(ai_msg, "_id", None),  # 若 create_message 会回写 _id，可补上
         "isAccepted": False,
         "username": username,
         "timestamp": datetime.now(timezone.utc),

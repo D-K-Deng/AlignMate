@@ -250,8 +250,12 @@ export function Consulter() {
   }
 
   const handleAcceptAsInput = async (conversationId: string, expression: string) => {
-    // Set the suggested expression to chat input (will go to current checkpoint)
-    setChatInput(expression)
+    // Copy expression instead of injecting into chat input
+    try {
+      await navigator.clipboard.writeText(expression)
+    } catch (error) {
+      console.error('Failed to copy expression:', error)
+    }
 
     // Mark this conversation's expression as accepted
     setExpressionAcceptedForConversation(conversationId, true)

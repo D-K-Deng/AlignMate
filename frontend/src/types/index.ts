@@ -100,4 +100,6 @@ export interface AppState {
   // UI state
   isInitialized: boolean
   taskName: string
+  isBranchCreating: boolean
+  branchCreationParentId?: string | null
 }
