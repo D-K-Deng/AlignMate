@@ -37,7 +37,7 @@ export default function Home() {
   }
 
   return (
-    <main className="relative grid h-screen min-h-0 grid-cols-[5fr_5fr] gap-2 bg-gray-100 p-2">
+    <main className="relative grid h-screen min-h-0 grid-cols-[4.7fr_5.5fr] gap-2 bg-gray-100 p-2">
       {/* Left panel: Chat interface with scrollable messages */}
       <div className="h-full">
         <ChatPanel />

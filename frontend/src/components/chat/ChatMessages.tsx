@@ -83,10 +83,6 @@ export function ChatMessages({ scrollRef }: ChatMessagesProps) {
     : null
 
   // Only log when there are actual messages to avoid spam
-  if (messages.length > 0) {
-    console.log('ChatMessages - currentCheckpointId:', currentCheckpointId)
-    console.log('ChatMessages - messages count:', messages.length)
-  }
 
   return (
     <>

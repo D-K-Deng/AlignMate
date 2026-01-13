@@ -128,8 +128,8 @@ export function MemoTree() {
     displayMilestones.forEach(milestone => {
       filteredMilestonesRecord[milestone.id] = milestone
     })
-    return calculateLayout(checkpoints, filteredMilestonesRecord)
-  }, [checkpoints, displayMilestones])
+    return calculateLayout(checkpoints, filteredMilestonesRecord, currentCheckpointId || undefined)
+  }, [checkpoints, displayMilestones, currentCheckpointId])
 
   return (
     <div className="w-full h-full bg-white border border-[#E6E6E6] rounded-[15px] shadow-[0_0_13.1px_-7px_rgba(0,0,0,0.25)] flex flex-col">

@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional, Tuple
-from ..schemas import ApiResponse, MilestoneGenerationRequest, BulkEditMilestonesRequest, AiSuggestedCancelRequest, AiSuggestedApplyRequest, AiSuggestedUpdateCheckpointRequest
+from ..schemas import ApiResponse, MilestoneGenerationRequest, BulkEditMilestonesRequest, AiSuggestedCancelRequest, AiSuggestedApplyRequest, AiSuggestedUpdateCheckpointRequest, RebindMilestoneCheckpointRequest
 from ..crud import get_milestones, create_milestone
 from bson import ObjectId
 from datetime import datetime
@@ -538,6 +538,7 @@ async def apply_ai_suggested(
     origin_line_id = apply_context.get("originLineId") or draft_doc.get("lineId")
     prefix_ids = [str(x) for x in (apply_context.get("prefixIds") or [])]
     checkpoint_id = apply_context.get("checkpointId")
+    carry_checkpoint_ids = [str(x) for x in (apply_context.get("carryCheckpointIds") or [])]
 
     line_doc, milestones = await _fetch_line_with_milestones(db, origin_line_id, username)
     if not line_doc:
@@ -585,11 +586,24 @@ async def apply_ai_suggested(
         "_id": {"$nin": [_as_oid(x) for x in updated_legend]}
     })
 
-    if checkpoint_id and first_new_id:
-        await db.milestones.update_one(
+    checkpoint_ids: List[str] = []
+    if carry_checkpoint_ids:
+        checkpoint_ids.extend(carry_checkpoint_ids)
+    if checkpoint_id:
+        checkpoint_ids.append(str(checkpoint_id))
+    if checkpoint_ids and first_new_id:
+        normalized = list(dict.fromkeys(checkpoint_ids))
+        existing = await db.milestones.find_one(
             {"_id": _as_oid(first_new_id), "username": username},
-            {"$addToSet": {"checkpoints": str(checkpoint_id)}}
+            {"checkpoints": 1}
         )
+        existing_ids = [str(x) for x in (existing.get("checkpoints") or [])] if existing else []
+        to_append = [cid for cid in normalized if cid not in existing_ids]
+        if to_append:
+            await db.milestones.update_one(
+                {"_id": _as_oid(first_new_id), "username": username},
+                {"$push": {"checkpoints": {"$each": to_append}}}
+            )
 
     line_doc, refreshed = await _fetch_line_with_milestones(db, origin_line_id, username)
 
@@ -662,13 +676,60 @@ async def update_ai_suggested_checkpoint(
         raise HTTPException(status_code=404, detail="Draft not found.")
     return ApiResponse(success=True, data={"draftId": req.draftId})
 
+@router.post("/milestones/rebind-checkpoint", response_model=ApiResponse)
+async def rebind_milestone_checkpoint(
+    req: RebindMilestoneCheckpointRequest,
+    username: str = Depends(require_username),
+):
+    db = _db
+    line_doc, milestones = await _fetch_line_with_milestones(db, req.lineId, username)
+    if not line_doc or not milestones:
+        return ApiResponse(success=True, data={"updated": False})
+
+    target = next(
+        (m for m in milestones if m.get("type") != "project-start" and m.get("status") == "in_progress"),
+        None
+    )
+    if not target:
+        target = next(
+            (m for m in milestones if m.get("type") != "project-start" and m.get("status") == "pending"),
+            None
+        )
+    if not target:
+        return ApiResponse(success=True, data={"updated": False})
+
+    checkpoint_id = str(req.checkpointId)
+    from_checkpoint_id = str(req.fromCheckpointId) if req.fromCheckpointId else None
+
+    if from_checkpoint_id and from_checkpoint_id != checkpoint_id:
+        await db.milestones.update_one(
+            {"_id": target["_id"], "username": username},
+            {"$pull": {"checkpoints": from_checkpoint_id}}
+        )
+
+    existing = await db.milestones.find_one(
+        {"_id": target["_id"], "username": username},
+        {"checkpoints": 1}
+    )
+    existing_ids = [str(x) for x in (existing.get("checkpoints") or [])] if existing else []
+    if checkpoint_id not in existing_ids:
+        await db.milestones.update_one(
+            {"_id": target["_id"], "username": username},
+            {"$push": {"checkpoints": checkpoint_id}}
+        )
+    refreshed = await db.milestones.find_one({"_id": target["_id"], "username": username})
+
+    return ApiResponse(success=True, data={
+        "updated": True,
+        "milestone": _to_plain(refreshed) if refreshed else None
+    })
+
 @router.post("/milestones/generate", response_model=ApiResponse)
 async def generate_milestones(
     req: MilestoneGenerationRequest,
     request: Request,
     username: str = Depends(require_username),
 ):
-
     def _to_plain(obj):
         from bson import ObjectId as _OID
         if isinstance(obj, _OID):
@@ -860,6 +921,22 @@ async def generate_milestones(
                 return doc
         return None
 
+    async def _get_checkpoint_ancestry_ids(cp_id: Optional[str]) -> set:
+        if not cp_id:
+            return set()
+        ids: set = set()
+        current = await _fetch_checkpoint_by_id(cp_id)
+        while current:
+            cid = str(current.get("_id") or current.get("id") or "")
+            if not cid or cid in ids:
+                break
+            ids.add(cid)
+            parent_id = current.get("parentId")
+            if not parent_id:
+                break
+            current = await _fetch_checkpoint_by_id(str(parent_id))
+        return ids
+
     async def _clone_line_prefix(
         source_line_id: str,
         new_line_id: str,
@@ -897,6 +974,10 @@ async def generate_milestones(
         if cutoff_idx is None:
             cutoff_idx = 0
 
+        allowed_checkpoint_ids: Optional[set] = None
+        if branch_parent_checkpoint_id:
+            allowed_checkpoint_ids = await _get_checkpoint_ancestry_ids(branch_parent_checkpoint_id)
+
         cutoff_ms = id2ms.get(str(legend[cutoff_idx]))
         if cutoff_ms and cutoff_ms.get("type") == "project-start":
             prefix_ids = [str(x) for x in legend[: cutoff_idx + 1]]
@@ -919,6 +1000,8 @@ async def generate_milestones(
                     ms_type=it.get("type")
                 )
                 cps = [str(x) for x in (it.get("checkpoints") or [])]
+                if allowed_checkpoint_ids is not None:
+                    cps = [cp for cp in cps if cp in allowed_checkpoint_ids]
                 if cps:
                     await db.milestones.update_one(
                         {"_id": fresh["_id"], "username": username},
@@ -948,7 +1031,7 @@ async def generate_milestones(
             if i < cutoff_idx:
                 status = "completed"
             elif i == cutoff_idx:
-                status = it.get("status", "pending")
+                status = "in_progress"
             else:
                 status = "pending"
 
@@ -962,6 +1045,8 @@ async def generate_milestones(
             )
             if i <= cutoff_idx:
                 cps = [str(x) for x in (it.get("checkpoints") or [])]
+                if allowed_checkpoint_ids is not None:
+                    cps = [cp for cp in cps if cp in allowed_checkpoint_ids]
                 if cps:
                     await db.milestones.update_one(
                         {"_id": fresh["_id"], "username": username},
@@ -1190,7 +1275,35 @@ async def generate_milestones(
 
         eval_messages = [
             {"role": "system", "content":
-                '你是里程碑评估助手。严格输出如下 JSON：{ "action": "no" | "completed" | "pivot", "reason": "简短中文说明", "new": [ {"title":"...","description":"...","status":"in_progress|pending|completed"} ] }。规则：无法判断或用户无进展→no；方向未变且当前已完成→completed；方向改变→pivot，并返回**整条新线**（从头到尾，含状态），后端仅从当前起替换，所以请不要生成上面已经完成的重复内容。'
+                """你是里程碑评估助手。你的任务是根据当前对话状态判断用户行为，并严格只输出一个 JSON 对象，不得输出任何其他内容。
+
+输出格式必须严格符合以下结构：
+
+{
+  "action": "no" | "completed" | "pivot",
+  "reason": "简短中文说明",
+  "replace_from": "current" | "next",
+  "new": [
+    { "title": "...", "description": "..." }
+  ]
+}
+
+action 的含义如下：
+action = "no" 表示无法判断用户是否取得进展，或用户尚未在当前里程碑上产生实质性推进。
+action = "completed" 表示任务整体方向未发生变化，且当前里程碑已经完成。
+action = "pivot" 表示任务整体方向发生变化，需要重新规划后续路线。
+
+当 action 为 "no" 或 "completed" 时，replace_from 必须为 "current"，且 new 必须为空数组。
+
+当 action 为 "pivot" 时，replace_from 的取值必须满足以下条件之一：
+如果当前里程碑尚未完成，或用户的转向使当前里程碑不再继续执行，则 replace_from = "current"。
+如果当前里程碑已经完成，但用户决定改变后续执行方向，则 replace_from = "next"。
+
+当 action 为 "pivot" 时，new 仅表示从 replace_from 指定位置开始的后续新路线。
+new 不得包含 replace_from 之前已经完成的任何里程碑。
+new 中的每一项必须是可执行的后续里程碑，总数必须在 3 到 6 个之间。
+
+除上述 JSON 对象外，不得输出任何解释、说明或代码块。"""
             },
             {"role": "user", "content":
                 "已完成前缀（保留）：\n"
@@ -1215,6 +1328,16 @@ async def generate_milestones(
 
         if action == "completed":
             await db.milestones.update_one({"_id": current_ms["_id"]}, {"$set": {"status": "completed"}})
+            cpid = getattr(req, "checkpointId", None)
+            if cpid and current_ms:
+                cpid = str(cpid)
+                await db.milestones.update_one(
+                    {"_id": current_ms["_id"], "username": username},
+                    {"$addToSet": {"checkpoints": cpid}}
+                )
+                current_ms.setdefault("checkpoints", [])
+                if cpid not in current_ms["checkpoints"]:
+                    current_ms["checkpoints"].append(cpid)
             next_index = current_index + 1
             if next_index < len(milestones):
                 await db.milestones.update_one({"_id": milestones[next_index]["_id"]}, {"$set": {"status": "in_progress"}})
@@ -1224,12 +1347,20 @@ async def generate_milestones(
 
         elif action == "pivot":
             new_list = result.get("new") or []
+            is_branch = bool(getattr(req, "branch", False)) 
             if isinstance(new_list, list) and new_list:
-                is_branch = bool(getattr(req, "branch", False))
-                if is_branch:
-                    prefix_ids = line_doc.get("legend", [])[: current_index]
-                else:
+                replace_from = str(result.get("replace_from") or "current").lower()
+                # if is_branch:
+                #     replace_from = "current"
+                if replace_from not in ("current", "next"):
+                    replace_from = "current"
+                if replace_from == "next":
                     prefix_ids = line_doc.get("legend", [])[: current_index + 1]
+                else:
+                    prefix_ids = line_doc.get("legend", [])[: current_index]
+                carry_checkpoint_ids: List[str] = []
+                if replace_from == "current":
+                    carry_checkpoint_ids = [str(x) for x in (current_ms.get("checkpoints") or [])]
 
                 id2ms = {str(m["_id"]): m for m in milestones}
                 preview: List[dict] = []
@@ -1264,6 +1395,7 @@ async def generate_milestones(
                     "originLineId": target_line_id,
                     "branch": is_branch,
                     "prefixIds": [str(x) for x in prefix_ids],
+                    "carryCheckpointIds": carry_checkpoint_ids,
                     "checkpointId": str(getattr(req, "checkpointId", "")) if getattr(req, "checkpointId", None) else None,
                 }
                 draft_id = await _insert_ai_suggested_log(
@@ -1275,7 +1407,7 @@ async def generate_milestones(
                     apply_context=apply_context,
                 )
 
-                if is_branch:
+                if is_branch and replace_from == "current":
                     cpid = getattr(req, "checkpointId", None)
                     if cpid and current_ms:
                         cpid = str(cpid)

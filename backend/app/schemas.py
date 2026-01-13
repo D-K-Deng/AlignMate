@@ -142,6 +142,11 @@ class AiSuggestedUpdateCheckpointRequest(BaseModel):
     draftId: str
     checkpointId: str
 
+class RebindMilestoneCheckpointRequest(BaseModel):
+    lineId: str
+    checkpointId: str
+    fromCheckpointId: Optional[str] = None
+
 
 class UserLoginRequest(BaseModel):
     username: str

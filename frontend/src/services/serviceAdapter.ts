@@ -6,7 +6,7 @@ import { consulterService } from './ConsulterService'
 import { checkpointService } from './CheckpointService'
 import { milestoneService } from './MilestoneService'
 import { serviceLogger } from './logger'
-import { ServiceException, GenerateExpressionResponse, AcceptExpressionRequest, AcceptExpressionResponse, GenerateMilestonesResponse, BulkEditMilestonesRequest, BulkEditMilestonesResponse, AiSuggestedApplyRequest, AiSuggestedApplyResponse, AiSuggestedCancelRequest, AiSuggestedCancelResponse, AiSuggestedUpdateCheckpointRequest, AiSuggestedUpdateCheckpointResponse } from './types'
+import { ServiceException, GenerateExpressionResponse, AcceptExpressionRequest, AcceptExpressionResponse, GenerateMilestonesResponse, BulkEditMilestonesRequest, BulkEditMilestonesResponse, AiSuggestedApplyRequest, AiSuggestedApplyResponse, AiSuggestedCancelRequest, AiSuggestedCancelResponse, AiSuggestedUpdateCheckpointRequest, AiSuggestedUpdateCheckpointResponse, RebindMilestoneCheckpointRequest, RebindMilestoneCheckpointResponse } from './types'
 
 export class ServiceAdapter {
   /**
@@ -402,6 +402,23 @@ export class ServiceAdapter {
       return response
     } catch (error) {
       serviceLogger.error('ServiceAdapter', 'updateAiSuggestedCheckpoint', 'Failed to update AI suggested checkpoint', error as Error)
+      throw error
+    }
+  }
+
+  /**
+   * Rebind in-progress milestone to a new checkpoint
+   */
+  async rebindMilestoneCheckpoint(
+    request: RebindMilestoneCheckpointRequest
+  ): Promise<RebindMilestoneCheckpointResponse> {
+    try {
+      serviceLogger.info('ServiceAdapter', 'rebindMilestoneCheckpoint', `Rebinding milestone for line ${request.lineId}`)
+      const response = await milestoneService.rebindMilestoneCheckpoint(request)
+      serviceLogger.info('ServiceAdapter', 'rebindMilestoneCheckpoint', `Rebind result: ${response.updated}`)
+      return response
+    } catch (error) {
+      serviceLogger.error('ServiceAdapter', 'rebindMilestoneCheckpoint', 'Failed to rebind milestone checkpoint', error as Error)
       throw error
     }
   }

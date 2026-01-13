@@ -12,6 +12,8 @@ import {
   AiSuggestedCancelResponse,
   AiSuggestedUpdateCheckpointRequest,
   AiSuggestedUpdateCheckpointResponse,
+  RebindMilestoneCheckpointRequest,
+  RebindMilestoneCheckpointResponse,
   ServiceException 
 } from './types'
 
@@ -274,6 +276,24 @@ export class MilestoneService {
       return response.data
     } catch (error) {
       console.error('MilestoneService.updateAiSuggestedCheckpoint error:', error)
+      throw error
+    }
+  }
+
+  /**
+   * Rebind in-progress milestone to a new checkpoint
+   */
+  async rebindMilestoneCheckpoint(
+    request: RebindMilestoneCheckpointRequest
+  ): Promise<RebindMilestoneCheckpointResponse> {
+    try {
+      const response = await apiClient.post<any>('/milestones/rebind-checkpoint', request)
+      if (!response.success) {
+        throw new ServiceException('REBIND_MILESTONE_FAILED', response.message || 'Failed to rebind milestone checkpoint')
+      }
+      return response.data as RebindMilestoneCheckpointResponse
+    } catch (error) {
+      console.error('MilestoneService.rebindMilestoneCheckpoint error:', error)
       throw error
     }
   }
