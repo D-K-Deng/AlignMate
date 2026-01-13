@@ -166,12 +166,17 @@ export const useMilestoneEditorStore = create<MilestoneEditorState>((set, get) =
     try {
       const { serviceAdapter } = await import('@/services')
       await serviceAdapter.cancelAiSuggested({ draftId })
-      if (lineId && checkpointId && !isBranch) {
-        await serviceAdapter.generateMilestones('', lineId, false, checkpointId)
-      }
     } catch (error) {
       console.error('Failed to cancel AI suggested draft:', error)
     } finally {
+      if (lineId && checkpointId) {
+        try {
+          const { serviceAdapter } = await import('@/services')
+          await serviceAdapter.generateMilestones('', lineId, false, checkpointId)
+        } catch (error) {
+          console.error('Failed to rebind milestones after cancel:', error)
+        }
+      }
       closeEditor()
       if (lineId) {
         try {

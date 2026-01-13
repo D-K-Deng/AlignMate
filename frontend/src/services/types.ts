@@ -174,6 +174,17 @@ export interface AiSuggestedUpdateCheckpointResponse {
   draftId: string
 }
 
+export interface RebindMilestoneCheckpointRequest {
+  lineId: string
+  checkpointId: string
+  fromCheckpointId?: string
+}
+
+export interface RebindMilestoneCheckpointResponse {
+  updated: boolean
+  milestone?: any
+}
+
 export interface BulkEditMilestonesRequest {
   lineId: string
   items: Array<{

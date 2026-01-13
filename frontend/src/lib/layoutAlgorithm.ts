@@ -190,32 +190,38 @@ export function calculateLayout(
       return path
     }
     
-    // Find the current active checkpoint - use the latest one on the active path
-    const activeCheckpoints = Object.values(_checkpoints).filter(cp => cp.isActive).sort((a, b) => (b.position?.y || 0) - (a.position?.y || 0))
-    const currentActiveCheckpoint = activeCheckpoints[0] // Get the bottommost active checkpoint
-    const currentPath = getCurrentPath(currentActiveCheckpoint?.id)
+    // Use the explicitly selected checkpoint to determine current path
+    const currentPath = getCurrentPath(currentCheckpointId)
+    const currentPathSet = new Set(currentPath.map((id) => String(id)))
+    const isHistoricalView = !!currentCheckpointId && !!checkpointsByParent[currentCheckpointId]?.length
     
     
     // Calculate dynamic status for each milestone based on current path
     const calculateMilestoneStatus = (milestone: any, currentPath: string[]) => {
+      const rawStatus = typeof milestone.status === 'string' ? milestone.status.toLowerCase() : ''
+      if (!isHistoricalView && (rawStatus === 'completed' || rawStatus === 'in_progress' || rawStatus === 'pending')) {
+        return rawStatus as 'completed' | 'in_progress' | 'pending'
+      }
+
       // Special handling for project-start milestone - always completed if project has started
       if (milestone.type === 'project-start') {
         return 'completed'
       }
       
-      const milestoneCheckpoints = milestone.checkpoints || []
+      const milestoneCheckpoints = (milestone.checkpoints || []).map((cpId: string) => String(cpId))
       if (milestoneCheckpoints.length === 0) return 'pending'
       
       // Check if any checkpoint with achievesMilestone=true is in the path
       const achievingCheckpoints = milestoneCheckpoints.filter((cpId: string) => {
-        const cp = _checkpoints[cpId]
-        return cp && cp.achievesMilestone && currentPath.includes(cpId)
+        const checkpointId = String(cpId)
+        const cp = _checkpoints[checkpointId]
+        return cp && cp.achievesMilestone && currentPathSet.has(checkpointId)
       })
       
       if (achievingCheckpoints.length > 0) return 'completed'
       
       // Check if any checkpoint of this milestone is in the path
-      const checkpointsInPath = milestoneCheckpoints.filter((cpId: string) => currentPath.includes(cpId))
+      const checkpointsInPath = milestoneCheckpoints.filter((cpId: string) => currentPathSet.has(String(cpId)))
       if (checkpointsInPath.length > 0) return 'in_progress'
       
       return 'pending'
@@ -230,16 +236,16 @@ export function calculateLayout(
     
     milestoneList.forEach((milestone) => {
       const dynamicStatus = calculateMilestoneStatus(milestone, currentPath)
-      
       // Store the calculated status
       result.milestoneStatuses[milestone.id] = dynamicStatus
       
       if (dynamicStatus === 'completed') {
         // Completed milestone: position at the achieving checkpoint
         const achievingCheckpoints = (milestone.checkpoints || [])
+          .map((cpId: string) => String(cpId))
           .filter((cpId: string) => {
             const cp = _checkpoints[cpId]
-            return cp && cp.achievesMilestone && currentPath.includes(cpId)
+            return cp && cp.achievesMilestone && currentPathSet.has(cpId)
           })
           .map((cpId: string) => ({ id: cpId, position: result.checkpoints[cpId] }))
           .filter((cp: any) => cp.position)
@@ -257,7 +263,8 @@ export function calculateLayout(
       } else if (dynamicStatus === 'in_progress') {
         // In-progress milestone: position at the current progress point
         const currentCheckpointInMilestone = (milestone.checkpoints || [])
-          .filter((cpId: string) => currentPath.includes(cpId))
+          .map((cpId: string) => String(cpId))
+          .filter((cpId: string) => currentPathSet.has(cpId))
           .map((cpId: string) => ({ id: cpId, position: result.checkpoints[cpId], pathIndex: currentPath.indexOf(cpId) }))
           .filter((cp: any) => cp.position)
           .sort((a: any, b: any) => b.pathIndex - a.pathIndex)[0] // Latest in path
