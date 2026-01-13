@@ -15,7 +15,9 @@ export function MemoTree() {
     updateMilestonesFromGeneration,
     syncMilestonesWithPreservation,
     showMilestones,
-    toggleMilestonesVisibility
+    toggleMilestonesVisibility,
+    isBranchCreating,
+    branchCreationParentId
   } = useAppStore()
   const { openMilestoneEditor, editorOverride } = useMilestoneEditorStore((state) => ({
     openMilestoneEditor: state.openEditor,
@@ -62,36 +64,86 @@ export function MemoTree() {
   const allCheckpoints = Object.values(checkpoints)
   
   // Filter milestones to only show those belonging to current checkpoint's lineId
-  const currentCheckpointLineId = useMemo(() => {
-    const resolveLineIdFromCheckpoint = (checkpointId: string | undefined | null) => {
-      if (!checkpointId) return null
-      const baseCheckpoint = checkpoints[checkpointId]
-      if (baseCheckpoint?.lineId) {
-        return baseCheckpoint.lineId
+  const resolveLineIdFromCheckpoint = (checkpointId: string | undefined | null) => {
+    if (!checkpointId) return null
+    const baseCheckpoint = checkpoints[checkpointId]
+    if (baseCheckpoint?.lineId) {
+      return baseCheckpoint.lineId
+    }
+    let parentId = baseCheckpoint?.parentId
+    while (parentId) {
+      const parentCheckpoint = checkpoints[parentId]
+      if (parentCheckpoint?.lineId) {
+        return parentCheckpoint.lineId
       }
-      let parentId = baseCheckpoint?.parentId
-      while (parentId) {
-        const parentCheckpoint = checkpoints[parentId]
-        if (parentCheckpoint?.lineId) {
-          return parentCheckpoint.lineId
-        }
-        parentId = parentCheckpoint?.parentId
+      parentId = parentCheckpoint?.parentId
+    }
+    return null
+  }
+
+  const currentCheckpointLineId = (() => {
+    if (!currentCheckpointId) return null
+
+    return resolveLineIdFromCheckpoint(currentCheckpointId)
+  })()
+
+  const lastLineIdRef = useRef<string | null>(null)
+
+  const hasCurrentLineMilestones = useMemo(() => {
+    if (!currentCheckpointLineId) return false
+    return Object.values(milestones).some(
+      (milestone) => milestone.lineId === currentCheckpointLineId
+    )
+  }, [currentCheckpointLineId, milestones])
+
+  useEffect(() => {
+    if (!currentCheckpointId) {
+      if (Object.keys(checkpoints).length === 0) {
+        lastLineIdRef.current = null
       }
+      return
+    }
+    if (isBranchCreating) {
+      return
+    }
+    if (currentCheckpointLineId && hasCurrentLineMilestones) {
+      lastLineIdRef.current = currentCheckpointLineId
+    }
+  }, [
+    checkpoints,
+    currentCheckpointId,
+    currentCheckpointLineId,
+    hasCurrentLineMilestones,
+    isBranchCreating
+  ])
+
+  const branchCreationLineId = useMemo(() => {
+    if (!isBranchCreating || !branchCreationParentId) {
       return null
     }
+    return resolveLineIdFromCheckpoint(branchCreationParentId)
+  }, [branchCreationParentId, isBranchCreating, checkpoints])
 
-    if (editorOverride.isOpen && editorOverride.isBranch && editorOverride.checkpointId) {
+  const effectiveLineId = isBranchCreating
+    ? branchCreationLineId || lastLineIdRef.current
+    : currentCheckpointLineId && hasCurrentLineMilestones
+    ? currentCheckpointLineId
+    : lastLineIdRef.current
+
+
+  const editorLineId = (() => {
+    if (
+      editorOverride.isOpen &&
+      editorOverride.isBranch &&
+      editorOverride.checkpointId
+    ) {
       const parentId = checkpoints[editorOverride.checkpointId]?.parentId
-      const parentLineId = resolveLineIdFromCheckpoint(parentId)
-      if (parentLineId) {
-        return parentLineId
+      if (parentId) {
+        return resolveLineIdFromCheckpoint(parentId)
       }
     }
-
-    if (!currentCheckpointId) return null
-    
-    return resolveLineIdFromCheckpoint(currentCheckpointId)
-  }, [checkpoints, currentCheckpointId, editorOverride])
+    return effectiveLineId
+  })()
   
   const compareMilestoneOrder = (a: any, b: any) => {
     if (a.type === 'project-start') return -1
@@ -106,21 +158,48 @@ export function MemoTree() {
   const filteredMilestones = useMemo(() => {
     const allMilestones = Object.values(milestones)
     
-    if (!currentCheckpointLineId) {
+    if (!effectiveLineId) {
       // No lineId found: show all milestones for backward compatibility
       return allMilestones.sort(compareMilestoneOrder)
     }
-    
-    // Show Project Launch + milestones from current lineId
-    const relevantMilestones = allMilestones.filter(milestone => 
-      milestone.type === 'project-start' || milestone.lineId === currentCheckpointLineId
+
+    // Show milestones for current lineId, including its project-start only
+    const relevantMilestones = allMilestones.filter(milestone =>
+      milestone.lineId === effectiveLineId
     )
-    
+
     return relevantMilestones.sort(compareMilestoneOrder)
-  }, [milestones, currentCheckpointLineId])
+  }, [milestones, effectiveLineId])
+
+  const displayMilestones = showMilestones ? filteredMilestones : []
+
+
+
+  const { completedMilestoneCheckpointIds, hasLineScopedMilestones } = useMemo(() => {
+    const result = new Set<string>()
+    const lineId = effectiveLineId
+    if (!lineId) {
+      return { completedMilestoneCheckpointIds: result, hasLineScopedMilestones: false }
+    }
+    const lineMilestones = Object.values(milestones).filter(
+      (milestone) => milestone.lineId === lineId
+    )
+    lineMilestones.forEach((milestone) => {
+      const isCompleted = String(milestone.status || '').toLowerCase() === 'completed'
+      if (!isCompleted) return
+      const milestoneCheckpoints = milestone.checkpoints || []
+      const lastCheckpointId = milestoneCheckpoints[milestoneCheckpoints.length - 1]
+      if (lastCheckpointId) {
+        result.add(String(lastCheckpointId))
+      }
+    })
+    return {
+      completedMilestoneCheckpointIds: result,
+      hasLineScopedMilestones: lineMilestones.length > 0
+    }
+  }, [milestones, effectiveLineId])
 
   // Layout calculation - use filtered milestones
-  const displayMilestones = showMilestones ? filteredMilestones : []
 
   const { connections, milestonePositions, milestoneStatuses } = useMemo(() => {
     // Convert filtered milestones array back to record for calculateLayout
@@ -128,8 +207,23 @@ export function MemoTree() {
     displayMilestones.forEach(milestone => {
       filteredMilestonesRecord[milestone.id] = milestone
     })
-    return calculateLayout(checkpoints, filteredMilestonesRecord, currentCheckpointId || undefined)
-  }, [checkpoints, displayMilestones, currentCheckpointId])
+    const layoutCheckpointId =
+      isBranchCreating && branchCreationParentId
+        ? branchCreationParentId
+        : currentCheckpointId || undefined
+    return calculateLayout(
+      checkpoints,
+      filteredMilestonesRecord,
+      layoutCheckpointId,
+      isBranchCreating
+    )
+  }, [
+    checkpoints,
+    displayMilestones,
+    currentCheckpointId,
+    isBranchCreating,
+    branchCreationParentId
+  ])
 
   return (
     <div className="w-full h-full bg-white border border-[#E6E6E6] rounded-[15px] shadow-[0_0_13.1px_-7px_rgba(0,0,0,0.25)] flex flex-col">
@@ -148,12 +242,12 @@ export function MemoTree() {
           <button
             className="border border-gray-200 rounded-full px-3 py-1 hover:bg-gray-100 transition-colors"
             onClick={() => {
-              if (!currentCheckpointLineId) {
+              if (!effectiveLineId) {
                 console.warn('Select a checkpoint with milestones before editing.')
                 return
               }
               openMilestoneEditor({
-                lineId: currentCheckpointLineId,
+                lineId: editorLineId || effectiveLineId,
                 trigger: 'active',
                 onApply: async (response) => {
                   updateMilestonesFromGeneration(response.milestones)
@@ -246,6 +340,11 @@ export function MemoTree() {
             {/* Render checkpoints on top */}
             {allCheckpoints.map((checkpoint) => {
               const isCurrentCheckpoint = checkpoint.id === currentCheckpointId
+              const shouldShowMilestoneMarker = checkpoint.isActive && (
+                hasLineScopedMilestones
+                  ? completedMilestoneCheckpointIds.has(String(checkpoint.id))
+                  : checkpoint.achievesMilestone
+              )
               // Ensure position exists, fallback to default if not
               const position = checkpoint.position || { x: 0, y: 0 }
               return (
@@ -281,7 +380,7 @@ export function MemoTree() {
                       if (checkpoint.hasDecisionVote && checkpoint.isActive) {
                         indicators.push({ type: 'decision', color: 'bg-[#D4FFA6]' })
                       }
-                      if (checkpoint.achievesMilestone && checkpoint.isActive) {
+                      if (shouldShowMilestoneMarker) {
                         indicators.push({ type: 'milestone', color: 'bg-[#FFA726]' })
                       }
                       

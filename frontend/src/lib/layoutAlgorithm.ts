@@ -52,7 +52,8 @@ class PositionManager {
 export function calculateLayout(
   _checkpoints: Record<string, Checkpoint>,
   milestones?: Record<string, any>,
-  currentCheckpointId?: string
+  currentCheckpointId?: string,
+  forceHistoricalView: boolean = false
 ): LayoutResult {
   const result: LayoutResult = {
     checkpoints: {},
@@ -193,7 +194,9 @@ export function calculateLayout(
     // Use the explicitly selected checkpoint to determine current path
     const currentPath = getCurrentPath(currentCheckpointId)
     const currentPathSet = new Set(currentPath.map((id) => String(id)))
-    const isHistoricalView = !!currentCheckpointId && !!checkpointsByParent[currentCheckpointId]?.length
+    const isHistoricalView =
+      forceHistoricalView ||
+      (!!currentCheckpointId && !!checkpointsByParent[currentCheckpointId]?.length)
     
     
     // Calculate dynamic status for each milestone based on current path
@@ -245,7 +248,7 @@ export function calculateLayout(
           .map((cpId: string) => String(cpId))
           .filter((cpId: string) => {
             const cp = _checkpoints[cpId]
-            return cp && cp.achievesMilestone && currentPathSet.has(cpId)
+            return cp && currentPathSet.has(cpId)
           })
           .map((cpId: string) => ({ id: cpId, position: result.checkpoints[cpId] }))
           .filter((cp: any) => cp.position)

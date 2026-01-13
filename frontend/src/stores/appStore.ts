@@ -100,7 +100,9 @@ const initialState: AppState = {
   immediateMessages: [], // Initialize empty immediate messages array
   streamingMessageId: null,  // 当前流式传输的消息 ID
   isInitialized: false,
-  taskName: 'Task Name'
+  taskName: 'Task Name',
+  isBranchCreating: false,
+  branchCreationParentId: null
 }
 
 const applyMilestoneAchievements = (
@@ -814,6 +816,7 @@ export const useAppStore = create<AppState & AppActions>()(
       
       if (!parentCheckpoint) return ''
       
+      set({ isBranchCreating: true, branchCreationParentId: parentId })
       try {
         // Step 1: Create checkpoint in backend first and get real ID
         const { serviceAdapter } = await import('@/services')
@@ -920,6 +923,8 @@ export const useAppStore = create<AppState & AppActions>()(
       } catch (error) {
         console.error('❌ Failed to create branch checkpoint:', error)
         return ''
+      } finally {
+        set({ isBranchCreating: false, branchCreationParentId: null })
       }
     },
 
@@ -1037,10 +1042,15 @@ export const useAppStore = create<AppState & AppActions>()(
       }
       
       const currentState = get() // Get fresh state after potential consistency fix
+      const layoutCheckpointId =
+        currentState.isBranchCreating && currentState.branchCreationParentId
+          ? currentState.branchCreationParentId
+          : currentState.currentCheckpointId || undefined
       const layoutResult = calculateLayout(
         currentState.checkpoints,
         currentState.milestones,
-        currentState.currentCheckpointId || undefined
+        layoutCheckpointId,
+        currentState.isBranchCreating
       )
       
       const updatedCheckpoints = updateCheckpointPositions(currentState.checkpoints, layoutResult)
@@ -1609,7 +1619,9 @@ export const useAppStore = create<AppState & AppActions>()(
           streamingMessageId: state.streamingMessageId,  // 保存流式消息状态
           isInitialized: state.isInitialized,
           taskName: state.taskName,
-          showMilestones: state.showMilestones
+          showMilestones: state.showMilestones,
+          isBranchCreating: state.isBranchCreating,
+          branchCreationParentId: state.branchCreationParentId
         })
       } catch (error) {
         console.error('Failed to save state to storage:', error)
@@ -1628,6 +1640,8 @@ export const useAppStore = create<AppState & AppActions>()(
             checkpointDimensions: savedStateAny.checkpointDimensions ?? null,
             checkpointDimensionsLoaded: savedStateAny.checkpointDimensionsLoaded ?? false,
             checkpointDimensionsHasPreferences: savedStateAny.checkpointDimensionsHasPreferences ?? false,
+            isBranchCreating: savedStateAny.isBranchCreating ?? false,
+            branchCreationParentId: savedStateAny.branchCreationParentId ?? null,
             // Migrate old single consulter state if exists
             ...(savedStateAny.consulter && !savedState.consulterStates && {
               consulterStates: {
