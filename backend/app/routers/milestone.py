@@ -1329,7 +1329,7 @@ new 中的每一项必须是可执行的后续里程碑，总数必须在 3 到 
         if action == "completed":
             await db.milestones.update_one({"_id": current_ms["_id"]}, {"$set": {"status": "completed"}})
             cpid = getattr(req, "checkpointId", None)
-            if cpid and current_ms:
+            if cpid and current_ms and not getattr(req, "branch", False):
                 cpid = str(cpid)
                 await db.milestones.update_one(
                     {"_id": current_ms["_id"], "username": username},
@@ -1342,6 +1342,11 @@ new 中的每一项必须是可执行的后续里程碑，总数必须在 3 到 
             if next_index < len(milestones):
                 await db.milestones.update_one({"_id": milestones[next_index]["_id"]}, {"$set": {"status": "in_progress"}})
                 await db.milestone_lines.update_one({"_id": line_doc["_id"]}, {"$set": {"activeIndex": next_index}})
+                if cpid and getattr(req, "branch", False):
+                    await db.milestones.update_one(
+                        {"_id": milestones[next_index]["_id"], "username": username},
+                        {"$addToSet": {"checkpoints": cpid}}
+                    )
             else:
                 await db.milestone_lines.update_one({"_id": line_doc["_id"]}, {"$set": {"activeIndex": len(milestones)}})
 
