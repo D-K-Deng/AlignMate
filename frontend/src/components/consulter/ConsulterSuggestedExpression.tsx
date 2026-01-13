@@ -31,7 +31,7 @@ export function ConsulterSuggestedExpression({
         {isAccepted && (
           <>
             <div className="text-white bg-green-500 rounded-full w-6 h-6 flex items-center justify-center text-xs">✓</div>
-            <span className="text-[#9A7BFF] bg-[#E8E4FF] px-3 py-1 rounded-full text-[12px] ">Copied to Chat Panel</span>
+            <span className="text-[#9A7BFF] bg-[#E8E4FF] px-3 py-1 rounded-full text-[12px] ">已复制到剪贴板</span>
           </>
         )}
         {!isAccepted && (
@@ -39,7 +39,7 @@ export function ConsulterSuggestedExpression({
             onClick={handleAccept}
             className="w-[120px] h-[23px] bg-gradient-to-r from-[#7029FE] via-[#5E2DE9] to-[#3B67D5] shadow-[0_0_11.4px_-4px_rgba(48,48,48,0.25)] text-white text-[12px] rounded-[15px] hover:opacity-90 transition-opacity"
           >
-            Accept as Input
+            复制
           </button>
         )}
       </div>
