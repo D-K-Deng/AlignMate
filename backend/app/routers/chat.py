@@ -14,7 +14,7 @@ from ..dependencies import require_username
 
 API_URL = settings.api_url
 API_KEY = settings.api_key
-MODEL_ID = "deepseek-v3.2"
+MODEL_ID = settings.model_id
 
 router = APIRouter()
 

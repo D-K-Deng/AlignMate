@@ -2,11 +2,13 @@
   "name": "alignmate-frontend",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@10.13.1",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "build": "next build && node scripts/prepare-standalone.mjs",
+    "start": "node .next/standalone/server.js",
     "lint": "next lint",
+    "typecheck": "tsc --noEmit",
     "storybook": "storybook dev -p 6006",
     "test": "jest",
     "e2e": "playwright test"

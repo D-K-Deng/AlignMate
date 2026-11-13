@@ -137,3 +137,8 @@ temp/
 *.orig
 MESSAGE_STORAGE.md
 PROJECT_DETAILS.md
+
+# Local workspace data and browser test artifacts
+data/
+backups/
+playwright-report/

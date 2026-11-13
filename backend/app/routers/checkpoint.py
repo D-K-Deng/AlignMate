@@ -30,7 +30,7 @@ from app.config import settings
 
 API_URL = settings.api_url
 API_KEY = settings.api_key
-MODEL_ID = "gpt-5-mini"
+MODEL_ID = settings.auxiliary_model
 
 router = APIRouter()
 

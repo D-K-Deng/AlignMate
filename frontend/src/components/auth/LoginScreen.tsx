@@ -56,7 +56,7 @@ export function LoginScreen() {
                 setUsername(event.target.value)
               }}
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
-              placeholder="Enter the provided username"
+              placeholder="Choose or enter a username"
               autoComplete="username"
               disabled={isLoading}
             />
@@ -75,11 +75,15 @@ export function LoginScreen() {
                 setPin(event.target.value)
               }}
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
-              placeholder="Enter the provided PIN"
+              placeholder="Set a PIN (optional for new users)"
               autoComplete="current-password"
               disabled={isLoading}
             />
           </div>
+
+          <p className="text-sm text-gray-600">
+            A new username creates a profile on first login.
+          </p>
 
           {error && (
             <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">
