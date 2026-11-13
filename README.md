@@ -30,12 +30,12 @@ Install Docker Desktop (Windows/macOS) or Docker Engine with the Compose plugin 
 3. Open `.env` in a text editor and set these three values:
 
    ```dotenv
-   API_URL=https://aihubmix.com/v1/chat/completions
+   API_URL=https://your-provider.example/v1/chat/completions
    API_KEY=your-own-api-key
-   MODEL_ID=deepseek-v3.2
+   MODEL_ID=your-model-id
    ```
 
-   The endpoint and model above are an example for AIHubMix. To use another provider, replace **all three values** with its full Chat Completions URL, your key, and an available model ID. The endpoint must include `/chat/completions`; a base URL ending in `/v1` alone is not enough.
+   Replace the placeholders with your provider's full Chat Completions URL, your API key, and an available model ID. The endpoint must include `/chat/completions`; a base URL ending in `/v1` alone is not enough.
 
 4. Build and start the project:
 
