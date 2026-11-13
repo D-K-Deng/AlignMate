@@ -153,6 +153,3 @@ Real `.env` files, dependencies, build output, and local data are excluded from 
 
 The supplied Compose setup binds the web app and backend to localhost and keeps MongoDB inside the Docker network. It is intended for local use. The existing username/PIN mechanism is a lightweight workspace login; internet-facing hosting needs an appropriate authentication and deployment setup.
 
-## Repository layout
-
-This repository already contains both the frontend and backend. The separate [AlignMate-Backend](https://github.com/D-K-Deng/AlignMate-Backend) repository is a backend deployment copy; it is not needed for the local setup described here.
